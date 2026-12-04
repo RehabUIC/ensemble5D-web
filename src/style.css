@@ -509,3 +509,14 @@ input {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* the Over Runs / Over Time cards can be dragged to swap their order */
+.card.op.draggable {
+  cursor: grab;
+}
+.card.op.dragging {
+  cursor: grabbing;
+  opacity: 0.85;
+  z-index: 10;
+  outline: 2px dashed var(--accent);
+}

@@ -88,6 +88,10 @@ export function createChainCards(
       dd,
       info,
     );
+    if (route === 'normal') {
+      normalCards[kind] = card;
+      makeDraggable(card, kind);
+    }
     updaters.push((s) => {
       setSelect(dd, String(s[key]));
       const nE = litRuns(s).length;
@@ -105,6 +109,52 @@ export function createChainCards(
             : `${timeLabel(op as TimeOp)} over ${span}`;
     });
     return card;
+  }
+
+  // The Over Runs / Over Time cards can be dragged past each other: the card on the left comes first
+  // (as RunTimeGridCardDrag.cs in Unity). The card follows the pointer, then glides back to its slot.
+  const normalCards: Partial<Record<'runs' | 'time', HTMLElement>> = {};
+  function makeDraggable(card: HTMLElement, kind: 'runs' | 'time'): void {
+    card.classList.add('draggable');
+    card.title = 'Drag past the other card to change the order';
+    let start: { x: number; y: number } | null = null;
+    let moved = false;
+    card.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || (e.target as HTMLElement).closest('select, button')) return;
+      e.stopPropagation();
+      start = { x: e.clientX, y: e.clientY };
+      moved = false;
+      card.setPointerCapture(e.pointerId);
+      card.style.transition = 'none';
+    });
+    card.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true;
+      card.classList.add('dragging');
+      // `translate` adds to the transform three.js sets, so the card can move without a fight
+      card.style.translate = `${dx}px ${dy}px`;
+    });
+    const end = () => {
+      if (!start) return;
+      start = null;
+      card.classList.remove('dragging');
+      const other = normalCards[kind === 'runs' ? 'time' : 'runs'];
+      if (moved && other) {
+        const mine = card.getBoundingClientRect();
+        const theirs = other.getBoundingClientRect();
+        const iAmLeft = mine.left + mine.width / 2 < theirs.left + theirs.width / 2;
+        const timeFirst = kind === 'time' ? iAmLeft : !iAmLeft;
+        if (timeFirst !== store.get().timeFirst) store.set({ timeFirst });
+      }
+      // glide back (the row may have just been rebuilt in the new order)
+      card.style.transition = 'translate 0.25s ease';
+      card.style.translate = '';
+    };
+    card.addEventListener('pointerup', end);
+    card.addEventListener('pointercancel', end);
   }
 
   function cardFor(kind: SlotKind): HTMLElement {
@@ -187,6 +237,8 @@ export function createChainCards(
         });
         objects.length = 0;
         updaters = [];
+        delete normalCards.runs;
+        delete normalCards.time;
         const size = 0.2 + 0.25 * (s.statSize - 0.2);
         const gapAfter = s.analytical ? [1, 3, 5] : [1, ...(s.showGap ? [3] : [])];
         const slots = scene.layoutRow(
