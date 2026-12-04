@@ -55,6 +55,8 @@ input {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  /* three.js gives each label its own z-index; keep them all under the panels and windows */
+  z-index: 1;
 }
 .labels-layer > * {
   pointer-events: auto;

@@ -45,6 +45,18 @@ npm run dev
 | `src/app/`           | Wires the parts together                   |
 | `.github/workflows/` | Publishes the site on every push to `main` |
 
+### How a change flows
+
+1. A control changes the **state** (`src/app/state.ts`, held in a small store).
+2. `src/app/compute.ts` recomputes only what that change touches (results are cached).
+3. The volumes, cards and core tables redraw from the new results, at most once per frame.
+
+### Adding a dataset
+
+1. Convert it: `python scripts/convert_dataset.py <folder with meta.json + ensemble.raw> public/data/<name>`.
+2. Add it to `DATASETS` in `src/data/loadEnsemble.ts`.
+3. Open the site with `?data=<name>`.
+
 ## Publishing
 
 Every push to `main` builds the site and publishes it to GitHub Pages
