@@ -212,6 +212,9 @@ export function createChainCards(
     }
   }
 
+  // clicking the route frame: the big volume shows that route's result (TF − MF off)
+  const showRoute = () => store.set({ showGap: false });
+
   function frameLabel(
     text: string,
     onClick: () => void,
@@ -268,6 +271,7 @@ export function createChainCards(
                       (x) => x.gapView === 'mf',
                       'Show the member-first result in the big volume',
                     ),
+                    onClick: () => store.set({ gapView: 'mf' }),
                   },
                   {
                     from: 4,
@@ -279,6 +283,7 @@ export function createChainCards(
                       (x) => x.gapView === 'tf',
                       'Show the time-first result in the big volume',
                     ),
+                    onClick: () => store.set({ gapView: 'tf' }),
                   },
                 ]
               : [
@@ -287,17 +292,18 @@ export function createChainCards(
                     to: 3,
                     colour: '#f0a830',
                     el: frameLabel(
-                      s.timeFirst ? 'TIME FIRST ⇄' : 'MEMBER FIRST ⇄',
-                      () => store.set((x) => ({ timeFirst: !x.timeFirst })),
-                      () => false,
-                      'Click to swap the order of the two cards',
+                      s.timeFirst ? 'TIME FIRST' : 'MEMBER FIRST',
+                      showRoute,
+                      (x) => !x.showGap,
+                      'Show this result in the big volume (drag a card past the other to swap the order)',
                     ),
+                    onClick: showRoute,
                   },
                 ];
         scene.setFrames(frames);
         // the TF − MF toggle sits right of the last slot when the gap volume is off
         const last = slots[slots.length - 1].view.root.position;
-        gapToggleObj.position.set(last.x + Math.max(0.2, size) * 1.4, last.y, 0);
+        gapToggleObj.position.set(last.x + Math.max(0.2, size) * 1.9, last.y, 0);
       }
       gapToggleObj.visible = !s.analytical && !s.showGap && s.showStats;
       gapToggle.style.display = gapToggleObj.visible ? '' : 'none';

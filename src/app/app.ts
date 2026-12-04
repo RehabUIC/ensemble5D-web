@@ -172,7 +172,11 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         dims,
         crop: store.get().crop,
       });
-      if (!voxel) return;
+      if (!voxel) {
+        // not on the big volume: a click inside a route frame chooses that route
+        scene.frameAt(ndc, viewer.camera)?.();
+        return;
+      }
       const s = store.get();
       const c = activeCore(s);
       if (!c) return addCore(voxel);
