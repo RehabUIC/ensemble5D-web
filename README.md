@@ -4,7 +4,7 @@ A web viewer for 5D ensembles (run × time × z × y × x): the volumes, the Ove
 statistics, and the gap between **time-first** and **member-first** answers.
 It is the web version of the HeadCAVE 5D viewer (Unity), rebuilt cleanly, one step at a time.
 
-**Live site:** https://rehabuic.github.io/ensemble5d-web/
+**Live site:** https://rehabuic.github.io/ensemble5D-web/
 
 ## Run it
 
