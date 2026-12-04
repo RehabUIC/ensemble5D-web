@@ -2,9 +2,9 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  // GitHub Pages serves the site at https://rehabuic.github.io/ensemble5d-web/,
-  // so every file the page loads must start with this path.
-  base: '/ensemble5d-web/',
+  // Load files relative to the page ('./'), so the site works at any address:
+  // GitHub Pages (https://rehabuic.github.io/ensemble5D-web/), Codespaces, or a folder on disk.
+  base: './',
   server: {
     port: 5173,
   },
