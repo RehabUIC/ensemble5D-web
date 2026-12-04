@@ -1,0 +1,21 @@
+/* style.css — the look of the page. Dark, bold, high contrast, like the Unity viewer. */
+:root {
+  --bg: #1d1f24;
+  --text: #eef1f6;
+  --accent: #ffd23f;
+}
+
+body {
+  margin: 0;
+  padding: 32px;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    16px/1.5 'Segoe UI',
+    system-ui,
+    sans-serif;
+}
+
+h1 {
+  color: var(--accent);
+}
