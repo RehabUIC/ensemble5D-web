@@ -1,21 +1,63 @@
 /* style.css — the look of the page. Dark, bold, high contrast, like the Unity viewer. */
 :root {
   --bg: #1d1f24;
+  --bar: #16181c;
   --text: #eef1f6;
+  --quiet: #a3abb8;
   --accent: #ffd23f;
 }
 
-body {
+/* the page fills the whole window, with no scroll bars */
+html,
+body,
+#app {
+  height: 100%;
   margin: 0;
-  padding: 32px;
+}
+
+body {
   background: var(--bg);
   color: var(--text);
   font:
     16px/1.5 'Segoe UI',
     system-ui,
     sans-serif;
+  overflow: hidden;
 }
 
-h1 {
+#app {
+  display: flex;
+  flex-direction: column;
+}
+
+/* the title bar at the top */
+.topbar {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  padding: 10px 20px;
+  background: var(--bar);
+  border-bottom: 2px solid var(--accent);
+}
+
+.topbar h1 {
+  margin: 0;
+  font-size: 20px;
   color: var(--accent);
+}
+
+.topbar p {
+  margin: 0;
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+/* the 3D view takes all the space under the bar */
+.view {
+  flex: 1;
+  min-height: 0;
+}
+
+.view canvas {
+  display: block;
 }
