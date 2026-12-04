@@ -1,0 +1,10 @@
+# Downloaded libraries (npm install brings them back)
+node_modules/
+
+# Build output (npm run build makes it again)
+dist/
+
+# Editor and system files
+.DS_Store
+Thumbs.db
+*.log
