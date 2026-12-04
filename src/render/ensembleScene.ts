@@ -23,7 +23,12 @@ export class EnsembleScene {
   readonly arrows = new THREE.Group();
   readonly cropBox: THREE.LineSegments;
   /** frames drawn around groups of slots (the MEMBER FIRST / TIME FIRST routes) */
-  private readonly frames: { line: THREE.LineLoop; label: CSS2DObject }[] = [];
+  private readonly frames: {
+    line: THREE.LineLoop;
+    label: CSS2DObject;
+    rect: { x0: number; x1: number; y0: number; y1: number };
+    onClick?: () => void;
+  }[] = [];
   private readonly mainTop = new THREE.Object3D();
   private smallSize = 0.24;
   private turn = new THREE.Quaternion();
@@ -79,7 +84,9 @@ export class EnsembleScene {
   }
 
   /** A labelled frame around slots a..b (inclusive); `el` is the label element. */
-  setFrames(groups: { from: number; to: number; colour: string; el: HTMLElement }[]): void {
+  setFrames(
+    groups: { from: number; to: number; colour: string; el: HTMLElement; onClick?: () => void }[],
+  ): void {
     this.frames.forEach((f) => {
       this.scene.remove(f.line);
       f.label.removeFromParent();
@@ -107,8 +114,23 @@ export class EnsembleScene {
       label.position.set((x0 + x1) / 2, y0, 0);
       this.scene.add(line);
       this.scene.add(label);
-      this.frames.push({ line, label });
+      this.frames.push({ line, label, rect: { x0, x1, y0, y1 }, onClick: g.onClick });
     }
+  }
+
+  /** The frame under a screen point (frames lie flat in the plane z = 0), if any. */
+  frameAt(ndc: THREE.Vector2, camera: THREE.Camera): (() => void) | undefined {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.ray.intersectPlane(
+      new THREE.Plane(new THREE.Vector3(0, 0, 1), 0),
+      new THREE.Vector3(),
+    );
+    if (!hit) return undefined;
+    const f = this.frames.find(
+      (f) => hit.x >= f.rect.x0 && hit.x <= f.rect.x1 && hit.y >= f.rect.y0 && hit.y <= f.rect.y1,
+    );
+    return f?.onClick;
   }
 
   /** Turn of every volume: mouse yaw / pitch on top of the initial offset (degrees). */
