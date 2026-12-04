@@ -6,6 +6,6 @@ const app = document.querySelector<HTMLDivElement>('#app');
 if (!app) throw new Error('index.html has no <div id="app">');
 
 app.innerHTML = `
-  <h1>Ensemble 5D — hello</h1>
+  <h1>Ensemble 5D — hello Myself</h1>
   <p>The project skeleton works. The 3D view comes in the next step.</p>
 `;
