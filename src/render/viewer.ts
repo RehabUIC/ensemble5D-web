@@ -1,63 +1,100 @@
-// viewer.ts — the 3D view: scene, camera, renderer, mouse controls and the frame loop.
+// viewer.ts — the 3D view: scene, one fixed camera, the renderer, and HTML labels that stick to 3D points.
 // Unity terms: Scene = the Hierarchy, PerspectiveCamera = the Camera, WebGLRenderer = the Game view,
-// the frame loop = Update().
+// the frame loop = Update(). The camera stays put (as in the Unity app); the volumes turn and move.
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
-/** What the rest of the app can use from the 3D view. */
 export interface Viewer {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  /** Stops the frame loop and frees the GPU memory (call it if the view is removed). */
+  renderer: THREE.WebGLRenderer;
+  /** the element that receives mouse input (the canvas) */
+  canvas: HTMLCanvasElement;
+  /** functions run every frame, before drawing */
+  onFrame: Set<(dt: number) => void>;
+  /** functions run when the view changes size */
+  onResize: Set<() => void>;
+  /** keep the picture centred in the part of the view not covered by a panel on the right (pixels) */
+  setRightInset: (px: number) => void;
+  /** turns a 3D point into a position on the page (pixels inside the view) */
+  toScreen: (p: THREE.Vector3) => { x: number; y: number; visible: boolean };
   dispose: () => void;
 }
 
-/** Puts a 3D view into `container` (a <div> on the page) and starts drawing it every frame. */
 export function createViewer(container: HTMLElement): Viewer {
-  // 1. The scene: everything that will be drawn.
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#1d1f24');
 
-  // 2. The camera: 45° field of view, looking at the centre from the front and a bit above.
-  const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
-  camera.position.set(1.6, 1.2, 2.2);
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
+  camera.position.set(0, 0.05, 2.6);
+  camera.lookAt(0, 0.05, 0);
 
-  // 3. The renderer: draws the scene into a <canvas> element, which we add to the page.
   const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(window.devicePixelRatio); // sharp on high-resolution screens
+  renderer.setPixelRatio(window.devicePixelRatio);
   container.appendChild(renderer.domElement);
 
-  // 4. Mouse controls: left-drag turns around the target, wheel zooms, right-drag pans.
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true; // a little glide after you let go
+  // HTML labels and cards placed at 3D points: crisp text at any size
+  const labels = new CSS2DRenderer();
+  labels.domElement.className = 'labels-layer';
+  container.appendChild(labels.domElement);
 
-  // Keep the picture the size of its container, also when the window changes size.
+  const onFrame = new Set<(dt: number) => void>();
+  const onResize = new Set<() => void>();
+
+  let rightInset = 0;
   const resize = () => {
-    const w = container.clientWidth;
-    const h = container.clientHeight;
+    const w = Math.max(container.clientWidth, 1);
+    const h = Math.max(container.clientHeight, 1);
     renderer.setSize(w, h);
+    labels.setSize(w, h);
     camera.aspect = w / h;
+    // shift the picture left by half the panel's width, so it is centred in the free space
+    camera.setViewOffset(w, h, rightInset / 2, 0, w, h);
     camera.updateProjectionMatrix();
+    onResize.forEach((fn) => fn());
   };
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   resize();
 
-  // 5. The frame loop: runs about 60 times a second, like Update().
-  renderer.setAnimationLoop(() => {
-    controls.update();
+  let last = performance.now();
+  renderer.setAnimationLoop((now) => {
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    onFrame.forEach((fn) => fn(dt));
     renderer.render(scene, camera);
+    labels.render(scene, camera);
   });
+
+  const v = new THREE.Vector3();
+  const toScreen = (p: THREE.Vector3) => {
+    v.copy(p).project(camera);
+    return {
+      x: (v.x * 0.5 + 0.5) * container.clientWidth,
+      y: (-v.y * 0.5 + 0.5) * container.clientHeight,
+      visible: v.z < 1,
+    };
+  };
 
   return {
     scene,
     camera,
+    renderer,
+    canvas: renderer.domElement,
+    onFrame,
+    onResize,
+    toScreen,
+    setRightInset: (px: number) => {
+      if (px === rightInset) return;
+      rightInset = px;
+      resize();
+    },
     dispose: () => {
       renderer.setAnimationLoop(null);
       observer.disconnect();
-      controls.dispose();
       renderer.dispose();
       renderer.domElement.remove();
+      labels.domElement.remove();
     },
   };
 }
