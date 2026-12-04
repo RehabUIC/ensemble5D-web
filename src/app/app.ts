@@ -226,6 +226,8 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       const st = s.gapView === 'gap' ? c.gap : s.gapView === 'tf' ? c.tf?.final : c.mf?.final;
       return st ?? c.original;
     }
+    // TF − MF on: the big volume shows the order gap (as in Unity)
+    if (s.showStats && s.showGap && c.gap) return c.gap;
     // the big volume shows the chain's final result; colour by run / time and the trail show the data
     if (s.showStats && c.final && s.colorBy === 'value' && !s.showTrail) return c.final;
     return c.original;
