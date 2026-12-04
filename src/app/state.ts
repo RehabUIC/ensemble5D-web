@@ -1,0 +1,170 @@
+// state.ts — every setting of the viewer, with the same defaults as the Unity app.
+import type { Ensemble } from '../data/ensemble';
+import type { DeltaSettings } from '../stats/slide';
+import { noDelta } from '../stats/slide';
+import type { RunOp, TimeOp } from '../stats/ops';
+
+export type TimelineMode = 'current' | 'all' | 'range';
+export type VolumeStyle = 'glow' | 'enhanced' | 'solid' | 'surface';
+export type ColorBy = 'value' | 'run' | 'time';
+/** what the big volume shows in the analytical view: the gap, or one route's final result */
+export type GapView = 'gap' | 'tf' | 'mf';
+
+export interface Core {
+  id: number;
+  /** 1..4: its colour and its label "core n" */
+  number: number;
+  /** the picked voxel */
+  voxel: [number, number, number];
+}
+
+export interface ViewState {
+  // --- data
+  dataset: string;
+  // --- runs and time
+  runSelected: boolean[];
+  timelineMode: TimelineMode;
+  /** the current time step */
+  time: number;
+  rangeFrom: number;
+  rangeTo: number;
+  // --- statistics (the Over Runs / Over Time cards)
+  overRuns: RunOp;
+  overTime: TimeOp;
+  /** the order of the two cards: member first (Over Runs, then Over Time) or time first */
+  timeFirst: boolean;
+  /** show TF − MF as an extra small volume */
+  showGap: boolean;
+  fracH: number;
+  showStats: boolean;
+  /** size of the small volumes, as a share of the big one */
+  statSize: number;
+  // --- analytical view (two independent routes)
+  analytical: boolean;
+  mfRho: RunOp;
+  mfSigma: TimeOp;
+  tfSigma: TimeOp;
+  tfRho: RunOp;
+  oneRun: number;
+  gapView: GapView;
+  delta: DeltaSettings;
+  deltaNote: string;
+  // --- look
+  style: VolumeStyle;
+  colorBy: ColorBy;
+  opacity: number;
+  brightAt: number;
+  raySteps: number;
+  shading: number;
+  depthFade: number;
+  transparencyByValue: boolean;
+  solidLevel: number;
+  // --- data options
+  windowOn: boolean;
+  windowLo: number;
+  windowHi: number;
+  showCropBox: boolean;
+  crop: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number };
+  // --- motion
+  showTrail: boolean;
+  trailLength: number;
+  trailEndSize: number;
+  showDirection: boolean;
+  // --- turning the volume
+  yaw: number;
+  pitch: number;
+  turnBothAxes: boolean;
+  initialRot: { x: number; y: number; z: number };
+  // --- cores
+  cores: Core[];
+  activeCore: number | null;
+  // --- tables
+  valueLabels: 'off' | 'always';
+  // --- panels
+  settingsOpen: boolean;
+  settingsTab: 'settings' | 'analysis' | 'data';
+}
+
+export function initialState(ens: Ensemble, dataset: string): ViewState {
+  const { M, T } = ens;
+  return {
+    dataset,
+    runSelected: new Array(M).fill(true),
+    timelineMode: 'current',
+    time: 0,
+    rangeFrom: 0,
+    rangeTo: T - 1,
+    overRuns: 'none',
+    overTime: 'none',
+    timeFirst: false,
+    showGap: false,
+    fracH: 0.5,
+    showStats: true,
+    statSize: 0.2,
+    analytical: false,
+    mfRho: 'mean',
+    mfSigma: 'max',
+    tfSigma: 'max',
+    tfRho: 'mean',
+    oneRun: 0,
+    gapView: 'gap',
+    delta: noDelta(M, ens.params),
+    deltaNote: '',
+    style: 'glow',
+    colorBy: 'value',
+    opacity: 1,
+    brightAt: 0.5,
+    raySteps: 128,
+    shading: 0.75,
+    depthFade: 0.45,
+    transparencyByValue: true,
+    solidLevel: 0.5,
+    windowOn: false,
+    windowLo: ens.meta.data_min,
+    windowHi: ens.meta.data_max,
+    showCropBox: false,
+    crop: { x0: 0, x1: 1, y0: 0, y1: 1, z0: 0, z1: 1 },
+    showTrail: false,
+    trailLength: 3,
+    trailEndSize: 0.5,
+    showDirection: false,
+    yaw: 0,
+    pitch: 0,
+    turnBothAxes: false,
+    initialRot: { x: 0, y: 0, z: 0 },
+    cores: [],
+    activeCore: null,
+    valueLabels: 'always',
+    settingsOpen: true,
+    settingsTab: 'settings',
+  };
+}
+
+/** The selected runs, in order. */
+export const litRuns = (s: ViewState): number[] =>
+  s.runSelected.flatMap((on, e) => (on ? [e] : []));
+
+/** The shown time steps, in order. */
+export function litSteps(s: ViewState, T: number): number[] {
+  if (s.timelineMode === 'current') return [s.time];
+  if (s.timelineMode === 'all') return Array.from({ length: T }, (_, t) => t);
+  const a = Math.min(s.rangeFrom, s.rangeTo);
+  const b = Math.max(s.rangeFrom, s.rangeTo);
+  return Array.from({ length: b - a + 1 }, (_, k) => a + k);
+}
+
+export const CORE_COLOURS = ['#4df2ff', '#ff6be6', '#9eff4d', '#ffa338'];
+export const RUN_PALETTE = [
+  '#facc40',
+  '#4dbff2',
+  '#f27359',
+  '#73d973',
+  '#bf8cf2',
+  '#fa99cc',
+  '#59e6cc',
+  '#ffa633',
+  '#b3d94d',
+  '#99b3ff',
+];
+export const runColour = (e: number): string => RUN_PALETTE[e % RUN_PALETTE.length];
+export const MAX_CORES = 4;

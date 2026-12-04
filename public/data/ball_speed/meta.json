@@ -1,0 +1,15 @@
+{
+  "M": 12,
+  "T": 50,
+  "Z": 24,
+  "Y": 24,
+  "X": 48,
+  "data_min": 0.0,
+  "data_max": 1.0,
+  "noise_sigma": 0.0,
+  "members": ["m01", "m02", "m03", "m04", "m05", "m06", "m07", "m08", "m09", "m10", "m11", "m12"],
+  "member_params": [0.86, 0.96, 1.06, 1.16, 1.26, 1.36, 1.46, 1.56, 1.66, 1.76, 1.86, 1.96],
+  "data_file": "ensemble.f32.gz",
+  "title": "Ball speed (synthetic)",
+  "description": "A ball moving through a box. Each run is a different speed; each time step is a moment."
+}
