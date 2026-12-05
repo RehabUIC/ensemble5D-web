@@ -45,6 +45,33 @@ const ICON_SCALE = svg(
   '<rect x="3" y="11" width="10" height="10" rx="1"/><path d="M13 3h8v8M21 3l-9 9"/>',
 );
 
+/**
+ * Where the first core starts: the middle of the volume, or, when nothing ever shows there (e.g. between the lungs),
+ * the nearest voxel whose value ever reaches a third of the data's top.
+ */
+function firstVoxelOf(ens: Ensemble): [number, number, number] {
+  const { X, Y, Z, N3, data } = ens;
+  const c: [number, number, number] = [Math.floor(X / 2), Math.floor(Y / 2), Math.floor(Z / 2)];
+  const peak = new Float32Array(N3);
+  for (let k = 0; k < data.length; k += N3)
+    for (let v = 0; v < N3; v++) if (data[k + v] > peak[v]) peak[v] = data[k + v];
+  const want = ens.meta.data_max / 3;
+  if (peak[(c[2] * Y + c[1]) * X + c[0]] >= want) return c;
+  let best = c;
+  let bestD = Infinity;
+  for (let z = 0; z < Z; z++)
+    for (let y = 0; y < Y; y++)
+      for (let x = 0; x < X; x++) {
+        if (peak[(z * Y + y) * X + x] < want) continue;
+        const d = (x - c[0]) ** 2 + (y - c[1]) ** 2 + (z - c[2]) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = [x, y, z];
+        }
+      }
+  return best;
+}
+
 export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): void {
   const store = createStore<ViewState>(initialState(ens, datasetId));
   const computer = new Computer(ens);
@@ -94,6 +121,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   const viewer = createViewer(view);
   const scene = new EnsembleScene(viewer.scene, RUN_PALETTE);
   const dims: [number, number, number] = [ens.X, ens.Y, ens.Z];
+  scene.fitMain(dims);
   scene.setFloorGrid(
     new THREE.Vector3(ens.X, ens.Y, ens.Z).divideScalar(Math.max(ens.X, ens.Y, ens.Z)),
   );
@@ -539,5 +567,5 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   }
 
   // start with one core in the middle, as the Unity viewer's first core
-  addCore();
+  addCore(firstVoxelOf(ens));
 }

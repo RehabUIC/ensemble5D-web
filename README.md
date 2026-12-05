@@ -51,6 +51,13 @@ npm run dev
 2. `src/app/compute.ts` recomputes only what that change touches (results are cached).
 3. The volumes, cards and core tables redraw from the new results, at most once per frame.
 
+### The data sets
+
+- `ball_speed`: a ball moving through a box; each run a different speed.
+- `lungs`: one breath per run as a gas-ventilation CT, made by `scripts/make_lungs.py` (synthetic). The runs are
+  built so every pair of over-runs / over-time statistics shows its effect: a timing law (p = breathing rate), deep and
+  shallow breaths, an obstructive group, a late start, a hiccup, a collapsed patch, a scanner offset, CT noise.
+
 ### Adding a dataset
 
 1. Convert it: `python scripts/convert_dataset.py <folder with meta.json + ensemble.raw> public/data/<name>`.

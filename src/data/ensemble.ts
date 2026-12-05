@@ -17,6 +17,8 @@ export interface EnsembleMeta {
   hu_scale?: number;
   voxel_mm?: number;
   data_file: string;
+  /** "uint8": the values are bytes (0..255 = data_min..data_max); otherwise float32 */
+  dtype?: 'float32' | 'uint8';
   title?: string;
   description?: string;
 }
