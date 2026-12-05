@@ -1,0 +1,39 @@
+{
+  "M": 10,
+  "T": 20,
+  "Z": 44,
+  "Y": 60,
+  "X": 64,
+  "data_min": 0.0,
+  "data_max": 1.0,
+  "noise_sigma": 0.012,
+  "members": [
+    "m01",
+    "m02",
+    "m03",
+    "m04",
+    "m05",
+    "m06",
+    "m07",
+    "m08",
+    "m09",
+    "m10"
+  ],
+  "member_params": [
+    1.7,
+    1.6,
+    1.5,
+    1.4,
+    1.3,
+    1.2,
+    1.1,
+    1.0,
+    0.9,
+    0.8
+  ],
+  "voxel_mm": 5.0,
+  "data_file": "ensemble.u8.gz",
+  "dtype": "uint8",
+  "title": "Lungs breathing (synthetic gas CT)",
+  "description": "Gas-ventilation CT of one breath per run (synthetic): 0 = no gas, 1 = pure gas. p = breathing rate. m03 deep, m06 shallow, m07-m09 obstructive (slow, incomplete exhale), m05 starts late, m10 hiccups, m02 a collapsed patch (right lower lobe), m08 a poorly ventilated patch, m04 a scanner offset."
+}

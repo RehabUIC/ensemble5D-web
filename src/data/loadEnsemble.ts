@@ -1,8 +1,12 @@
-// loadEnsemble.ts — downloads a dataset (meta.json + gzipped float32 values) and unpacks it in the browser.
+// loadEnsemble.ts — downloads a dataset (meta.json + gzipped values) and unpacks it in the browser.
+// Values are float32, or bytes (meta.dtype "uint8": 0..255 = data_min..data_max), which download 4× smaller.
 import { makeEnsemble, type Ensemble, type EnsembleMeta } from './ensemble';
 
 /** Datasets that ship with the site (folders in public/data/). */
-export const DATASETS = [{ id: 'ball_speed', label: 'Ball speed (synthetic)' }];
+export const DATASETS = [
+  { id: 'ball_speed', label: 'Ball speed (synthetic)' },
+  { id: 'lungs', label: 'Lungs breathing (synthetic gas CT)' },
+];
 
 /** `onProgress` gets 0..1 while the values download. */
 export async function loadEnsemble(
@@ -15,7 +19,16 @@ export async function loadEnsemble(
   const meta = (await metaResponse.json()) as EnsembleMeta;
 
   const bytes = await download(base + meta.data_file, onProgress);
-  return makeEnsemble(meta, new Float32Array(await gunzipIfNeeded(bytes)));
+  const buffer = await gunzipIfNeeded(bytes);
+  if (meta.dtype === 'uint8') {
+    const b = new Uint8Array(buffer);
+    const values = new Float32Array(b.length);
+    const lo = meta.data_min;
+    const k = (meta.data_max - meta.data_min) / 255;
+    for (let i = 0; i < b.length; i++) values[i] = lo + b[i] * k;
+    return makeEnsemble(meta, values);
+  }
+  return makeEnsemble(meta, new Float32Array(buffer));
 }
 
 async function download(url: string, onProgress?: (f: number) => void): Promise<Uint8Array> {

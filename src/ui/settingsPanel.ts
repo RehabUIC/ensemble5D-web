@@ -204,7 +204,16 @@ export function createSettingsPanel(
   const dataTab: Control[] = [
     section('Data sets'),
     choices(
-      DATASETS.map((d) => ({ label: d.label, onClick: () => {}, isOn: (s) => s.dataset === d.id })),
+      DATASETS.map((d) => ({
+        label: d.label,
+        // the page starts again with that data set (as Unity's Data tab)
+        onClick: () => {
+          const u = new URL(window.location.href);
+          u.searchParams.set('data', d.id);
+          window.location.href = u.toString();
+        },
+        isOn: (s) => s.dataset === d.id,
+      })),
     ),
     section('This data set'),
     custom(h('div', { class: 'note' }, info)),

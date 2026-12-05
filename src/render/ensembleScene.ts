@@ -6,6 +6,7 @@ import { CROP_COLOUR, Handles } from './handles';
 import { VolumeView } from './volumeView';
 
 const MAIN_SIZE = 0.85; // longest side of the big volume
+const MAIN_HEIGHT = 0.5; // …and at most this tall, so the core tables above it stay in view
 const ROW_Y = -0.6; // height of the small volumes' row
 const SMALL_COLOUR = '#7fb2ff';
 
@@ -36,6 +37,14 @@ export class EnsembleScene {
   /** the floor grid: on the big volume's root, so it moves with it but does not turn */
   private readonly floor = new THREE.Group();
   private smallSize = 0.24;
+  private mainSize = MAIN_SIZE;
+
+  /** Size the big volume for the data's shape: longest side MAIN_SIZE, at most MAIN_HEIGHT tall. */
+  fitMain(dims: [number, number, number]): void {
+    const yShare = dims[1] / Math.max(...dims);
+    this.mainSize = Math.min(MAIN_SIZE, MAIN_HEIGHT / yShare);
+    this.main.root.scale.setScalar(this.mainSize);
+  }
   private readonly glides = new Map<number, { from: number; to: number; t0: number; ms: number }>();
   private turn = new THREE.Quaternion();
 
@@ -45,7 +54,7 @@ export class EnsembleScene {
   ) {
     scene.add(this.main.root);
     this.main.root.position.copy(this.mainOffset);
-    this.main.root.scale.setScalar(MAIN_SIZE);
+    this.main.root.scale.setScalar(this.mainSize);
     this.main.box.add(this.picks, this.arrows);
     this.cropBox = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
@@ -192,7 +201,7 @@ export class EnsembleScene {
   }
 
   resetScale(): void {
-    this.main.root.scale.setScalar(MAIN_SIZE);
+    this.main.root.scale.setScalar(this.mainSize);
   }
 
   /** Faint grid under the big volume. It stays level when the volume turns, a fixed depth reference. */
