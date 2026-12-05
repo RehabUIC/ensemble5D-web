@@ -34,6 +34,6 @@
   "voxel_mm": 5.0,
   "data_file": "ensemble.u8.gz",
   "dtype": "uint8",
-  "title": "Lungs breathing (synthetic gas CT)",
-  "description": "Gas-ventilation CT of one breath per run (synthetic): 0 = no gas, 1 = pure gas. p = breathing rate. m03 deep, m06 shallow, m07-m09 obstructive (slow, incomplete exhale), m05 starts late, m10 hiccups, m02 a collapsed patch (right lower lobe), m08 a poorly ventilated patch, m04 a scanner offset."
+  "title": "Lungs breathing (synthetic CT)",
+  "description": "CT of one breath per run (synthetic): each voxel holds the tissue there; the lungs move, their tissue keeps its value. p = breathing rate. m03 deep, m06 shallow, m07-m09 obstructive (slow, incomplete exhale), m05 starts late, m10 hiccups, m02 a collapsed patch (right lower lobe), m08 a poorly ventilated patch, m04 a scanner offset."
 }
