@@ -1,13 +1,12 @@
 // settingsPanel.ts — the panel on the right with three tabs: Settings (the look), Analysis (statistics,
 // analytical view, δ) and Data. Every row is bound to one setting.
 import type { Store } from '../app/store';
-import type { ColorBy, GapView, ViewState, VolumeStyle } from '../app/state';
+import type { ColorBy, ViewState, VolumeStyle } from '../app/state';
 import type { Ensemble } from '../data/ensemble';
 import { DATASETS } from '../data/loadEnsemble';
-import { RUN_MENU_ANALYTICAL, TIME_MENU, type RunOp, type TimeOp } from '../stats/ops';
 import { deltaOf } from '../stats/slide';
 import { check, choices, custom, note, section, slider, sliderOf, type Control } from './controls';
-import { h, select, setSelect } from './dom';
+import { h } from './dom';
 
 export interface PanelActions {
   resetTurn: () => void;
@@ -80,6 +79,9 @@ export function createSettingsPanel(store: Store<ViewState>, ens: Ensemble, act:
     );
 
   const settingsTab: Control[] = [
+    section('Statistic volumes'),
+    check(store, 'showStats', 'Over Runs / Over Time volumes'),
+    slider(store, 'statSize', (v) => `Their size ${pct(v)} of the main volume`, 0.2, 1, 0.01),
     section('Look'),
     choices(
       [
@@ -159,85 +161,22 @@ export function createSettingsPanel(store: Store<ViewState>, ens: Ensemble, act:
   ];
 
   // ---- analysis tab
-  const runOpts = RUN_MENU_ANALYTICAL.map((m) => ({ value: m.op, label: m.label }));
-  const timeOpts = TIME_MENU.filter((m) => m.op !== 'none').map((m) => ({
-    value: m.op,
-    label: m.label,
-  }));
-  const mfRho = select<RunOp>(runOpts, 'mean', (v) => store.set({ mfRho: v }));
-  const mfSigma = select<TimeOp>(timeOpts, 'max', (v) => store.set({ mfSigma: v }));
-  const tfSigma = select<TimeOp>(timeOpts, 'max', (v) => store.set({ tfSigma: v }));
-  const tfRho = select<RunOp>(runOpts, 'mean', (v) => store.set({ tfRho: v }));
-  const oneRun = select<string>(
-    ens.runNames.map((n, e) => ({ value: String(e), label: n })),
-    '0',
-    (v) => store.set({ oneRun: Number(v) }),
-  );
-  const view = (v: GapView, label: string) => ({
-    label,
-    onClick: () => store.set({ gapView: v }),
-    isOn: (s: ViewState) => s.gapView === v,
-  });
   const deltaList = h('div', { class: 'note' });
 
   const analysisTab: Control[] = [
-    section('Statistic volumes'),
-    check(store, 'showStats', 'Over Runs / Over Time volumes'),
-    slider(store, 'statSize', (v) => `Their size ${pct(v)} of the main volume`, 0.2, 1, 0.01),
-    choices(
-      [
-        {
-          label: 'Member first',
-          onClick: () => store.set({ timeFirst: false }),
-          isOn: (s) => !s.timeFirst,
-        },
-        {
-          label: 'Time first',
-          onClick: () => store.set({ timeFirst: true }),
-          isOn: (s) => s.timeFirst,
-        },
-      ],
-      'Order of the two cards',
-    ),
-    check(store, 'showGap', 'Show TF − MF (the order gap) as a volume'),
-    slider(store, 'fracH', (v) => `h = ${v.toFixed(2)} (for frac > h)`, lo, hi, (hi - lo) / 100),
-    section('Analytical view'),
-    check(store, 'analytical', 'Analytical view: both routes side by side'),
-    custom(
-      h(
-        'div',
-        { class: 'opt' },
-        h(
-          'span',
-          { class: 'lbl', style: 'color:var(--mf)' },
-          'Member first: Over Runs → Over Time',
-        ),
-        h('div', { class: 'btnrow' }, mfRho, mfSigma),
-      ),
-      (s) => {
-        setSelect(mfRho, s.mfRho);
-        setSelect(mfSigma, s.mfSigma);
+    // Show the data: back to the runs; Analytical view: both routes side by side (as Unity's Analysis tab)
+    choices([
+      {
+        label: 'Show the data',
+        onClick: () => store.set({ analytical: false }),
+        isOn: (s) => !s.analytical,
       },
-    ),
-    custom(
-      h(
-        'div',
-        { class: 'opt' },
-        h('span', { class: 'lbl', style: 'color:var(--tf)' }, 'Time first: Over Time → Over Runs'),
-        h('div', { class: 'btnrow' }, tfSigma, tfRho),
-      ),
-      (s) => {
-        setSelect(tfSigma, s.tfSigma);
-        setSelect(tfRho, s.tfRho);
+      {
+        label: 'Analytical view',
+        onClick: () => store.set({ analytical: true, showStats: true }),
+        isOn: (s) => s.analytical,
       },
-    ),
-    custom(h('div', { class: 'opt' }, h('span', { class: 'lbl' }, '"one run" uses'), oneRun), (s) =>
-      setSelect(oneRun, String(s.oneRun)),
-    ),
-    choices(
-      [view('gap', 'TF − MF'), view('tf', 'Time first'), view('mf', 'Member first')],
-      'The big volume shows',
-    ),
+    ]),
     section('δ time alignment'),
     sliderOf(
       store,

@@ -109,7 +109,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
           deltaNote: 'Pick a voxel first (click the volume): κ̂ is fitted there.',
         });
       const r = autoKappa(ens, litRuns(store.get()), v);
-      store.set({ delta: r.delta, deltaNote: r.note });
+      store.set({ delta: r.delta, deltaNote: r.note, deltaSource: 'kappa' });
     },
     autoDelta: () => {
       const v = activeVoxelIndex();
@@ -119,13 +119,23 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         });
       store.set({
         delta: autoDelta(ens, litRuns(store.get()), v),
+        deltaSource: 'auto',
         deltaNote: 'free offsets δ̂ from each run’s peak time at the active core',
       });
     },
-    resetDelta: () => store.set({ delta: noDelta(ens.M, ens.params), deltaNote: '' }),
+    resetDelta: () =>
+      store.set({ delta: noDelta(ens.M, ens.params), deltaNote: '', deltaSource: 'none' }),
   };
   const panel = createSettingsPanel(store, ens, actions);
-  const chain = createChainCards(store, scene, ens.params, ens.T, actions);
+  const chain = createChainCards(
+    store,
+    scene,
+    ens.params,
+    ens.T,
+    ens.runNames,
+    ens.meta.data_max,
+    actions,
+  );
   root.append(runCards.root, timeline.root, panel.root);
 
   // ---- cores
@@ -206,6 +216,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   let pending = true;
   store.subscribe(() => (pending = true));
   viewer.onFrame.add(() => {
+    scene.tick();
     if (pending) {
       pending = false;
       refresh(store.get());
@@ -232,8 +243,6 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         return c.tf?.first;
       case 'tfRuns':
         return c.tf?.final;
-      case 'gap':
-        return c.gap;
     }
   }
 
@@ -385,7 +394,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     const useTF = s.analytical ? s.gapView === 'tf' : s.timeFirst;
     const route: Route = s.analytical
       ? useTF
-        ? { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRun }
+        ? { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRunTF }
         : { rho: s.mfRho, sigma: s.mfSigma, oneRun: s.oneRun }
       : { rho: s.overRuns, sigma: s.overTime, oneRun: s.oneRun };
     const firstStage = s.analytical ? (useTF ? c.tf?.first : c.mf?.first) : c.first;

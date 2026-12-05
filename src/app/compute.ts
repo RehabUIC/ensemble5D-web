@@ -126,7 +126,7 @@ export class Computer {
 
     if (s.analytical) {
       const mfRoute: Route = { rho: s.mfRho, sigma: s.mfSigma, oneRun: s.oneRun };
-      const tfRoute: Route = { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRun };
+      const tfRoute: Route = { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRunTF };
       out.mf = mfOf(mfRoute);
       out.tf = tfOf(tfRoute);
       out.gap = gapStage(out.tf.final, out.mf.final, s.brightAt);
