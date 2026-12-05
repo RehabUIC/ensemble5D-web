@@ -2,6 +2,7 @@
 // volumes under it (the step chain), the picked-voxel markers (cores), direction arrows and the crop box.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { CROP_COLOUR, Handles } from './handles';
 import { VolumeView } from './volumeView';
 
 const MAIN_SIZE = 0.85; // longest side of the big volume
@@ -22,6 +23,8 @@ export class EnsembleScene {
   readonly picks = new THREE.Group();
   readonly arrows = new THREE.Group();
   readonly cropBox: THREE.LineSegments;
+  /** the arrows and crop handles (on the root: uniform scale) */
+  readonly handles = new Handles();
   /** frames drawn around groups of slots (the MEMBER FIRST / TIME FIRST routes) */
   private readonly frames: {
     line: THREE.LineLoop;
@@ -46,13 +49,13 @@ export class EnsembleScene {
     this.main.box.add(this.picks, this.arrows);
     this.cropBox = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
-      new THREE.LineBasicMaterial({ color: '#ff9f43' }),
+      new THREE.LineBasicMaterial({ color: CROP_COLOUR }),
     );
     this.cropBox.visible = false;
     this.main.box.add(this.cropBox);
     this.mainTop.position.set(0, 0.62, 0);
     this.main.root.add(this.mainTop);
-    this.main.root.add(this.floor);
+    this.main.root.add(this.floor, this.handles.group);
   }
 
   /** The anchor above the big volume (for its caption). */

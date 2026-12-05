@@ -4,7 +4,6 @@ import * as THREE from 'three';
 import type { Ensemble } from '../data/ensemble';
 import { EnsembleScene } from '../render/ensembleScene';
 import { drawArrows, drawCores } from '../render/markers';
-import { pickVoxel } from '../render/picking';
 import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
 import { voxelTable, type Route } from '../stats/chain';
@@ -19,6 +18,7 @@ import { createSettingsPanel } from '../ui/settingsPanel';
 import { createTimeline } from '../ui/timeline';
 import { Computer, type Computed, type Stage } from './compute';
 import { attachInput } from './input';
+import { arrowEnds, cropHandle, createPicker, offsetQuat, visualAxis } from './picker';
 import {
   CORE_COLOURS,
   MAX_CORES,
@@ -59,7 +59,11 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     { class: 'btn', title: 'Add a core: a picked voxel with its run × time table' },
     '+ core',
   );
-  const delCoreBtn = h('button', { class: 'btn', title: 'Delete the active core' }, '🗑 core');
+  const delCoreBtn = h(
+    'button',
+    { class: 'btn', title: 'Delete the activated core (click its voxel first)' },
+    '🗑 core',
+  );
   const topLeft = h(
     'div',
     { class: 'topleft' },
@@ -163,7 +167,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       number,
       voxel: voxel ?? [Math.floor(ens.X / 2), Math.floor(ens.Y / 2), Math.floor(ens.Z / 2)],
     };
-    store.set({ cores: [...s.cores, core], activeCore: core.id });
+    store.set({ cores: [...s.cores, core], activeCore: core.id, armed: true });
   };
   const deleteCore = (id: number) => {
     const s = store.get();
@@ -171,39 +175,41 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     store.set({
       cores,
       activeCore: s.activeCore === id ? (cores[cores.length - 1]?.id ?? null) : s.activeCore,
+      armed: s.activeCore === id ? false : s.armed, // the newest left becomes active, not activated
     });
   };
   addCoreBtn.addEventListener('click', () => addCore());
   delCoreBtn.addEventListener('click', () => {
     const c = activeCore();
-    if (c) deleteCore(c.id);
+    if (c && store.get().armed) deleteCore(c.id);
   });
 
   // ---- mouse on the 3D view
   let lastComputed: Computed | null = null;
   let mainStage: Stage | null = null;
-  attachInput(viewer.canvas, {
-    pick: (ndc) => {
-      if (!mainStage) return;
-      viewer.scene.updateMatrixWorld();
-      const voxel = pickVoxel({
-        camera: viewer.camera,
-        ndc,
-        mesh: scene.main.pickMesh,
-        values: mainStage.values,
-        dims,
-        crop: store.get().crop,
-      });
-      if (!voxel) {
-        // not on the big volume: a click inside a route frame chooses that route
-        scene.frameAt(ndc, viewer.camera)?.();
-        return;
-      }
-      const s = store.get();
-      const c = activeCore(s);
-      if (!c) return addCore(voxel);
-      store.set({ cores: s.cores.map((k) => (k.id === c.id ? { ...k, voxel } : k)) });
+  const picker = createPicker({
+    store,
+    scene,
+    camera: viewer.camera,
+    dims,
+    shown: () => mainStage?.values ?? null,
+    pressOther: (_ray, ndc) => {
+      // a click on a route frame (not on its cards) chooses that route
+      const f = scene.frameAt(ndc, viewer.camera);
+      if (f) f();
+      return !!f;
     },
+    onCorePress: () => {},
+    changed: () => drawMarkers(store.get()),
+  });
+  attachInput(viewer.canvas, {
+    press: (ndc) => {
+      viewer.scene.updateMatrixWorld();
+      picker.press(ndc);
+    },
+    drag: (ndc) => picker.drag(ndc),
+    release: () => picker.release(),
+    hover: (ndc) => picker.hover(ndc),
     turn: (dYaw, dPitch) =>
       store.set((s) => ({
         yaw: ((((s.yaw - dYaw + 180) % 360) + 360) % 360) - 180,
@@ -214,9 +220,13 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
 
   // ---- one refresh per frame at most
   let pending = true;
+  let lastFrame = performance.now();
   store.subscribe(() => (pending = true));
   viewer.onFrame.add(() => {
     scene.tick();
+    const now = performance.now();
+    if (picker.tick((now - lastFrame) / 1000)) drawMarkers(store.get());
+    lastFrame = now;
     if (pending) {
       pending = false;
       refresh(store.get());
@@ -306,19 +316,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       slot.view.setLook(look(st, false));
     });
 
-    // markers in the big volume
-    const voxelSize = new THREE.Vector3(1 / ens.X, 1 / ens.Y, 1 / ens.Z);
-    drawCores(
-      scene.picks,
-      s.cores.map((core) => ({
-        id: core.id,
-        label: `core ${core.number}`,
-        colour: CORE_COLOURS[(core.number - 1) % CORE_COLOURS.length],
-        at: EnsembleScene.voxelLocal(core.voxel, dims),
-        voxel: voxelSize,
-        active: core.id === s.activeCore,
-      })),
-    );
+    drawMarkers(s);
     drawArrows(
       scene.arrows,
       s.showDirection && s.time < ens.T - 1
@@ -346,10 +344,46 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     timeline.update(s);
     panel.update(s);
     addCoreBtn.disabled = s.cores.length >= MAX_CORES;
-    delCoreBtn.disabled = !active;
+    delCoreBtn.disabled = !(active && s.armed); // only an activated core can be deleted
     optionsBtn.textContent = s.settingsOpen ? 'Hide options' : 'Options';
     updateTables(s, c);
     layoutPanels(s);
+  }
+
+  // the cores' markers, the move arrows and the crop handles
+  function drawMarkers(s: ViewState): void {
+    const off = offsetQuat(s.initialRot);
+    const axes = [0, 1, 2].map((a) => visualAxis(a, off).b);
+    const voxelSize = new THREE.Vector3(1 / ens.X, 1 / ens.Y, 1 / ens.Z);
+    drawCores(
+      scene.picks,
+      s.cores.map((core) => ({
+        id: core.id,
+        label: `core ${core.number}`,
+        colour: CORE_COLOURS[(core.number - 1) % CORE_COLOURS.length],
+        at: EnsembleScene.voxelLocal(core.voxel, dims),
+        voxel: voxelSize,
+        active: core.id === s.activeCore,
+        lineAlpha: core.id === s.activeCore ? picker.state.lineAlpha : 0,
+        axes,
+      })),
+    );
+    const act = activeCore(s);
+    scene.handles.setArrows(
+      scene.main.box,
+      act && s.armed
+        ? {
+            ends: arrowEnds(act.voxel, dims, off),
+            hover: picker.state.hoverAxis,
+            drag: picker.state.dragAxis,
+          }
+        : null,
+    );
+    scene.handles.setCrop(
+      scene.main.box,
+      s.showCropBox ? [0, 1, 2, 3, 4, 5].map((h) => cropHandle(h, s.crop)) : null,
+      picker.state.cropDrag >= 0 ? picker.state.cropDrag : picker.state.cropHover,
+    );
   }
 
   function hasData(c: Computed, e: number, v: number): boolean {
@@ -366,7 +400,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       const win = createWindow(
         dock,
         () => deleteCore(core.id),
-        () => store.set({ activeCore: core.id }),
+        () => store.set({ activeCore: core.id, armed: true }), // a click on a core's table selects it
       );
       win.body.append(table.canvas);
       table.canvas.addEventListener('pointermove', (e) => {

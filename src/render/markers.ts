@@ -1,5 +1,5 @@
 // markers.ts — what is drawn inside the big volume besides the data:
-//   cores: the picked voxel with its X / Y / Z lines and its "core n" label (as in the Unity viewer)
+//   cores: the picked voxel's outline, its X / Y / Z lines while it is dragged, and its "core n" label (as in Unity)
 //   arrows: where each run's blob moves next (Show direction)
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -15,6 +15,10 @@ export interface CoreMarkerInput {
   /** voxel size in box space */
   voxel: THREE.Vector3;
   active: boolean;
+  /** the crosshair through the voxel (0..1): shown while it is dragged, then fading */
+  lineAlpha: number;
+  /** the data axis lying along each visual axis X, Y, Z (after the initial offset) */
+  axes: number[];
 }
 
 /** Draws every core's markers into `parent` (the big volume's box). */
@@ -23,20 +27,17 @@ export function drawCores(parent: THREE.Group, cores: CoreMarkerInput[]): void {
   for (const c of cores) {
     const g = new THREE.Group();
     const fade = c.active ? 1 : 0.35;
-    if (c.active) {
-      // three lines through the voxel, along X, Y and Z, across the whole box
-      const ends: [THREE.Vector3, THREE.Vector3][] = [
-        [new THREE.Vector3(-0.5, c.at.y, c.at.z), new THREE.Vector3(0.5, c.at.y, c.at.z)],
-        [new THREE.Vector3(c.at.x, -0.5, c.at.z), new THREE.Vector3(c.at.x, 0.5, c.at.z)],
-        [new THREE.Vector3(c.at.x, c.at.y, -0.5), new THREE.Vector3(c.at.x, c.at.y, 0.5)],
-      ];
-      ends.forEach(([a, b], k) => {
+    if (c.active && c.lineAlpha > 0.001) {
+      // three lines through the voxel, along the visual X, Y and Z, across the whole box
+      c.axes.forEach((b, k) => {
+        const a = c.at.clone().setComponent(b, -0.5);
+        const e = c.at.clone().setComponent(b, 0.5);
         const line = new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints([a, b]),
+          new THREE.BufferGeometry().setFromPoints([a, e]),
           new THREE.LineBasicMaterial({
             color: AXIS[k],
             transparent: true,
-            opacity: 0.55,
+            opacity: c.lineAlpha,
             depthTest: false,
           }),
         );
