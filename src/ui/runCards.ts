@@ -1,5 +1,5 @@
 // runCards.ts — the column of run cards (bottom left): click a card to select or deselect a run,
-// or drag over several cards; None / All above. The dot shows whether the run has data at the picked voxel.
+// or drag over several cards; double-click a card to keep only that run; None / All above. The dot shows whether the run has data at the picked voxel.
 import type { Store } from '../app/store';
 import { runColour, type ViewState } from '../app/state';
 import { h } from './dom';
@@ -41,9 +41,21 @@ export function createRunCards(store: Store<ViewState>, names: string[]) {
     next[e] = target;
     store.set({ runSelected: next });
   };
+  // a double click on a run: only that run is selected, all others deselected (as in Unity)
+  let lastPress = -1;
+  let lastTime = 0;
   cards.forEach((card, e) => {
     card.addEventListener('pointerdown', (ev) => {
       ev.preventDefault();
+      const now = performance.now();
+      if (e === lastPress && now - lastTime < 350) {
+        lastPress = -1;
+        target = true;
+        store.set((s) => ({ runSelected: s.runSelected.map((_, k) => k === e) }));
+        return;
+      }
+      lastPress = e;
+      lastTime = now;
       target = !store.get().runSelected[e];
       apply(e);
     });
