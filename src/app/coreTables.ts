@@ -90,20 +90,27 @@ export function createCoreTables(
   /** One click of the κ buttons: κ ± 0.5, every run sheared by it; δ becomes manual. */
   function stepKappa(dir: number): void {
     const s = store.get();
+    const d =
+      s.delta.blend < 1e-3 ? { ...s.delta, blend: 1, extra: new Array(ens.M).fill(0) } : s.delta;
     const step = 0.5;
-    const kappa = Math.round((s.delta.kappa + dir * step) / step) * step;
-    store.set({ delta: { ...s.delta, kappa }, deltaSource: 'manual', deltaNote: '' });
+    const kappa = Math.round((d.kappa + dir * step) / step) * step;
+    store.set({ delta: { ...d, kappa }, deltaSource: 'manual', deltaNote: '' });
   }
 
   /** Run e's δ (time steps) set by its own extra term only; the source becomes "manual". */
   function setManualDelta(e: number, target: number): void {
     const s = store.get();
     target = Math.min(ens.T - 1, Math.max(-(ens.T - 1), target));
-    const extra = target - s.delta.kappa * (ens.params[e] - s.delta.p0);
-    if (Math.abs(extra - (s.delta.extra[e] ?? 0)) < 1e-6) return;
-    const next = [...s.delta.extra];
+    // nothing was slid yet: start from no law
+    const d =
+      s.delta.blend < 1e-3
+        ? { ...s.delta, blend: 1, kappa: 0, extra: new Array(ens.M).fill(0) }
+        : s.delta;
+    const extra = target / d.blend - d.kappa * (ens.params[e] - d.p0);
+    if (Math.abs(extra - (d.extra[e] ?? 0)) < 1e-6 && d === s.delta) return;
+    const next = [...d.extra];
     next[e] = extra;
-    store.set({ delta: { ...s.delta, extra: next }, deltaSource: 'manual', deltaNote: '' });
+    store.set({ delta: { ...d, extra: next }, deltaSource: 'manual', deltaNote: '' });
   }
 
   /** where a core's voxel is in its table's space */
@@ -163,14 +170,25 @@ export function createCoreTables(
   }
 
   function paintEntry(s: ViewState, c: Computed, e: Entry): void {
-    const useTF = s.analytical ? s.gapView === 'tf' : s.timeFirst;
-    const route: Route = s.analytical
-      ? useTF
-        ? { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRunTF }
-        : { rho: s.mfRho, sigma: s.mfSigma, oneRun: s.oneRun }
-      : { rho: s.overRuns, sigma: s.overTime, oneRun: s.oneRun };
-    const firstStage = s.analytical ? (useTF ? c.tf?.first : c.mf?.first) : c.first;
-    const finalStage = s.analytical ? (useTF ? c.tf?.final : c.mf?.final) : c.final;
+    // the strip follows the formula shown: a question's (ρ first → row, σ first → column), else the card order
+    const preset = !s.analytical && s.question >= 0;
+    const asking = s.analytical || preset;
+    const useTF = s.analytical
+      ? s.gapView === 'tf'
+      : preset
+        ? s.qShowGap
+          ? s.gapView === 'tf'
+          : !s.qMemberFirst
+        : s.timeFirst;
+    const route: Route = preset
+      ? { rho: s.qRho, sigma: s.qSigma, oneRun: s.oneRun }
+      : s.analytical
+        ? useTF
+          ? { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRunTF }
+          : { rho: s.mfRho, sigma: s.mfSigma, oneRun: s.oneRun }
+        : { rho: s.overRuns, sigma: s.overTime, oneRun: s.oneRun };
+    const firstStage = asking ? (useTF ? c.tf?.first : c.mf?.first) : c.first;
+    const finalStage = asking ? (useTF ? c.tf?.final : c.mf?.final) : c.final;
     const dataMax = Math.max(c.ens.meta.data_max, 1e-6) * s.brightAt;
     const v = (e.core.voxel[2] * ens.Y + e.core.voxel[1]) * ens.X + e.core.voxel[0];
     const table = voxelTable(c.ens, c.slide, c.sel, route, v);
@@ -353,5 +371,9 @@ export function createCoreTables(
       return best;
     },
     doubleClickCheck,
+    /** the Bento box hides the tables */
+    setVisible(on: boolean): void {
+      for (const e of entries.values()) e.view.root.visible = on;
+    },
   };
 }

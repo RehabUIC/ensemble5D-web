@@ -6,7 +6,7 @@
 // The Over Runs / Over Time cards of the normal view can be dragged past each other to swap the order.
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import type { Store } from '../app/store';
-import { litRuns, litSteps, type GapView, type ViewState } from '../app/state';
+import { litRuns, litSteps, questionMode, type GapView, type ViewState } from '../app/state';
 import type { EnsembleScene } from '../render/ensembleScene';
 import { RUN_MENU, RUN_MENU_ANALYTICAL, TIME_MENU, type RunOp, type TimeOp } from '../stats/ops';
 import { isNoDelta } from '../stats/slide';
@@ -24,6 +24,13 @@ export interface ChainActions {
 /** The slots shown for the current settings, in order. */
 export function slotKinds(s: ViewState): SlotKind[] {
   if (s.analytical) return ['original', 'delta', 'tfTime', 'tfRuns', 'mfRuns', 'mfTime'];
+  if (s.question >= 0)
+    // a preset question: its formula's steps (with the gap: both routes, as in the Analytical view)
+    return s.qShowGap
+      ? ['original', 'delta', 'tfTime', 'tfRuns', 'mfRuns', 'mfTime']
+      : s.qMemberFirst
+        ? ['original', 'delta', 'mfRuns', 'mfTime']
+        : ['original', 'delta', 'tfTime', 'tfRuns'];
   if (!s.showStats) return ['original', 'delta'];
   return [
     'original',
@@ -274,7 +281,42 @@ export function createChainCards(
     return route === 'tf' ? "of each run's value" : "of each step's value";
   }
 
-  function cardFor(kind: SlotKind): HTMLElement {
+  // a preset question's step: its title and what goes in (RunTimeGridViewer.FillStep), no dropdown
+  function presetCard(kind: 'mfRuns' | 'mfTime' | 'tfTime' | 'tfRuns'): HTMLElement {
+    const title = h('div', { class: 'title' });
+    const info = h('div', { class: 'info' });
+    updaters.push((s) => {
+      const rhoName =
+        s.qRho === 'one'
+          ? `run ${runNames[s.oneRun] ?? ''}`
+          : s.qRho === 'frac'
+            ? 'frac > h'
+            : s.qRho === 'slope'
+              ? 'slope over p'
+              : s.qRho;
+      const sigmaName =
+        s.qSigma === 'argmax' ? 'peak time' : s.qSigma === 'scrub' ? `at t${s.time}` : s.qSigma;
+      const who = `${runsLabel(s)} · ${timeLabelOf(s)}`;
+      if (kind === 'tfTime') {
+        title.textContent = `${sigmaName} over time`;
+        info.textContent = who;
+      } else if (kind === 'mfRuns') {
+        title.textContent = `${rhoName} over runs`;
+        info.textContent = who;
+      } else if (kind === 'tfRuns') {
+        title.textContent = s.question === 7 ? 'slope over p' : `${rhoName} over runs`;
+        info.textContent = s.question === 7 ? '(runs with a peak)' : "of each run's value";
+      } else {
+        title.textContent = `${sigmaName} over time`;
+        info.textContent = "of each step's value";
+      }
+    });
+    return h('div', { class: 'card op preset' }, title, info);
+  }
+
+  function cardFor(kind: SlotKind, preset: boolean): HTMLElement {
+    if (preset && kind !== 'original' && kind !== 'delta' && kind !== 'runs' && kind !== 'time')
+      return presetCard(kind);
     switch (kind) {
       case 'original': {
         const info = h('div', { class: 'info' });
@@ -354,9 +396,11 @@ export function createChainCards(
     /** call when the settings change: rebuilds the cards if the row changed, else only updates them */
     update(s: ViewState) {
       const kinds = slotKinds(s);
-      const key = kinds.join(',') + '|' + s.statSize;
+      const preset = !s.analytical && s.question >= 0;
+      const key =
+        kinds.join(',') + '|' + s.statSize + '|' + (preset ? `q${s.question}` : s.analytical);
       const swapped =
-        !s.analytical && s.showStats && lastTimeFirst !== null && lastTimeFirst !== s.timeFirst;
+        !questionMode(s) && s.showStats && lastTimeFirst !== null && lastTimeFirst !== s.timeFirst;
       lastTimeFirst = s.timeFirst;
       if (key !== layoutKey) {
         layoutKey = key;
@@ -369,17 +413,18 @@ export function createChainCards(
         delete normalCards.runs;
         delete normalCards.time;
         const size = Math.max(0.2, 0.2 + 0.25 * (s.statSize - 0.2));
-        const gapAfter = s.analytical ? [1, 3] : [1];
+        const both = kinds.length > 5; // both routes side by side
+        const gapAfter = both ? [1, 3] : [1];
         const slots = scene.layoutRow(kinds.length, size, gapAfter, kinds.length > 5 ? 1.48 : 2.0);
         kinds.forEach((kind, k) => {
-          const el = cardFor(kind);
-          el.classList.toggle('compact', s.analytical); // six cards in a row: narrower
+          const el = cardFor(kind, preset);
+          el.classList.toggle('compact', kinds.length > 5); // six cards in a row: narrower
           const obj = new CSS2DObject(el);
           obj.center.set(0.5, 1);
           slots[k].top.add(obj);
           objects.push(obj);
         });
-        const frames = s.analytical
+        const frames = both
           ? [
               {
                 from: 2,
@@ -406,23 +451,37 @@ export function createChainCards(
                 onClick: () => store.set({ gapView: 'mf' }),
               },
             ]
-          : s.showStats
+          : preset
             ? [
                 {
                   from: 2,
                   to: 3,
                   colour: '#f0a830',
                   el: frameLabel(
-                    s.timeFirst ? 'TIME FIRST' : 'MEMBER FIRST',
-                    showRoute,
-                    (x) => !x.showGap,
-                    'Show this result in the big volume (drag a card past the other to swap the order)',
+                    s.qMemberFirst ? 'MEMBER FIRST' : 'TIME FIRST',
+                    () => {},
+                    () => false,
+                    'The order of this question’s two steps',
                   ),
-                  onClick: showRoute,
                 },
               ]
-            : [];
-        scene.setFrames(frames, s.analytical ? 0.85 : 1.0);
+            : s.showStats
+              ? [
+                  {
+                    from: 2,
+                    to: 3,
+                    colour: '#f0a830',
+                    el: frameLabel(
+                      s.timeFirst ? 'TIME FIRST' : 'MEMBER FIRST',
+                      showRoute,
+                      (x) => !x.showGap,
+                      'Show this result in the big volume (drag a card past the other to swap the order)',
+                    ),
+                    onClick: showRoute,
+                  },
+                ]
+              : [];
+        scene.setFrames(frames, both ? 0.85 : 1.0);
         // the TF − MF card stands right of the last slot, clear of the frame
         const last = slots[slots.length - 1].view.root.position;
         gapObj.position.set(last.x + size * 0.95, last.y, 0);
@@ -435,13 +494,16 @@ export function createChainCards(
           flyDropped();
         }
       }
-      const gapShown = s.analytical || s.showStats;
+      // the data view: the TF − MF button; a question with both routes: TF − MF / TF / MF; other questions: none
+      const asking = questionMode(s);
+      const threeWay = s.analytical || (s.question >= 0 && s.qShowGap);
+      const gapShown = asking ? threeWay : s.showStats;
       gapObj.visible = gapShown;
       gapCard.style.display = gapShown ? '' : 'none';
-      gapBtn.style.display = s.analytical ? 'none' : '';
+      gapBtn.style.display = asking ? 'none' : '';
       gapBtn.classList.toggle('lit', s.showGap);
       gapViewBtns.forEach((b, k) => {
-        b.style.display = s.analytical ? '' : 'none';
+        b.style.display = threeWay ? '' : 'none';
         b.classList.toggle('lit', s.gapView === (['gap', 'tf', 'mf'] as GapView[])[k]);
       });
       updaters.forEach((u) => u(s));

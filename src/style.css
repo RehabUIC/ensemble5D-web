@@ -597,3 +597,63 @@ input {
   padding: 2px 4px;
   font-size: 11px;
 }
+
+/* the Analysis tab: wide buttons (questions wrap over two lines), the answer's texts */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.btn.wide {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.25;
+  padding: 7px 10px;
+}
+.btn.wide.tall {
+  font-size: 13px;
+}
+.answer .note.big {
+  font-size: 15px;
+  color: var(--text);
+}
+.answer .note.formula {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+  font-family: 'Cascadia Mono', Consolas, monospace;
+}
+.answer .flagged {
+  color: #ff5a4d;
+  font-weight: 800;
+}
+/* a preset question's step card: a title and one line, no dropdown */
+.card.op.preset .title {
+  font-weight: 800;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* the Bento box: only the timeline stays (no runs column, core buttons, step cards or tables) */
+.bento .runs,
+.bento .topleft .btn,
+.bento .labels-layer > :not(.bento-label) {
+  display: none !important;
+}
+.bento-label {
+  font-weight: 800;
+  font-size: 15px;
+  white-space: pre;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+.bento-label .quiet {
+  color: #b3bcc8;
+  font-size: 13px;
+}
+.bento-label.chosen {
+  color: #ffed8c;
+}
