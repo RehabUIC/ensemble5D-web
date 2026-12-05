@@ -30,6 +30,8 @@ export class EnsembleScene {
     onClick?: () => void;
   }[] = [];
   private readonly mainTop = new THREE.Object3D();
+  /** the floor grid: on the big volume's root, so it moves with it but does not turn */
+  private readonly floor = new THREE.Group();
   private smallSize = 0.24;
   private turn = new THREE.Quaternion();
 
@@ -49,6 +51,7 @@ export class EnsembleScene {
     this.main.box.add(this.cropBox);
     this.mainTop.position.set(0, 0.62, 0);
     this.main.root.add(this.mainTop);
+    this.main.root.add(this.floor);
   }
 
   /** The anchor above the big volume (for its caption). */
@@ -157,6 +160,45 @@ export class EnsembleScene {
     this.mainOffset.y += dy;
     this.mainOffset.z = THREE.MathUtils.clamp(this.mainOffset.z + dz, -3, 1.6);
     this.main.root.position.copy(this.mainOffset);
+  }
+
+  resetScale(): void {
+    this.main.root.scale.setScalar(MAIN_SIZE);
+  }
+
+  /** Faint grid under the big volume. It stays level when the volume turns, a fixed depth reference. */
+  setFloorGrid(box: THREE.Vector3): void {
+    this.floor.clear();
+    const half = Math.max(box.x, box.z) * 0.85; // a bit wider than the turning box
+    this.floor.position.set(0, -box.y * 0.5 - box.y * 0.08, 0);
+    const lines = 8;
+    const pts: number[] = [];
+    const cols: number[] = [];
+    const c = new THREE.Color(0.55, 0.65, 0.8);
+    // each line in two halves, faded out at its ends (alpha 0 → 0.28 → 0), as Unity's gradient
+    const push = (a: THREE.Vector3, b: THREE.Vector3, fa: number, fb: number) => {
+      pts.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      cols.push(c.r * fa, c.g * fa, c.b * fa, c.r * fb, c.g * fb, c.b * fb);
+    };
+    for (let k = 0; k <= lines; k++) {
+      const v = -half + (2 * half * k) / lines;
+      const o = new THREE.Vector3();
+      push(new THREE.Vector3(-half, 0, v), o.set(0, 0, v).clone(), 0, 0.28);
+      push(new THREE.Vector3(0, 0, v), new THREE.Vector3(half, 0, v), 0.28, 0);
+      push(new THREE.Vector3(v, 0, -half), new THREE.Vector3(v, 0, 0), 0, 0.28);
+      push(new THREE.Vector3(v, 0, 0), new THREE.Vector3(v, 0, half), 0.28, 0);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    // additive: a darker colour reads as a fainter line on the dark background
+    const m = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.floor.add(new THREE.LineSegments(g, m));
   }
 
   resetMain(): void {

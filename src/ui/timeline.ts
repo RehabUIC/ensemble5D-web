@@ -53,17 +53,6 @@ export function createTimeline(store: Store<ViewState>, T: number) {
   });
   strip.addEventListener('pointerup', () => (dragFrom = null));
 
-  // arrow keys step through time
-  window.addEventListener('keydown', (e) => {
-    if (
-      (e.target as HTMLElement).tagName === 'INPUT' ||
-      (e.target as HTMLElement).tagName === 'SELECT'
-    )
-      return;
-    if (e.key === 'ArrowRight') store.set((s) => ({ time: Math.min(T - 1, s.time + 1) }));
-    if (e.key === 'ArrowLeft') store.set((s) => ({ time: Math.max(0, s.time - 1) }));
-  });
-
   return {
     root,
     /** width in pixels, so it ends left of the settings panel */

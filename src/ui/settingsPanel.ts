@@ -52,21 +52,23 @@ export function createSettingsPanel(store: Store<ViewState>, ens: Ensemble, act:
       1,
       0.01,
     );
-  const offset = (axis: 'x' | 'y' | 'z', label: string) =>
+  // INITIAL OFFSET: −90 / +90 / Reset per axis; the label shows the angle the axis stands at (as in Unity)
+  const wrap = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180;
+  const offset = (axis: 'x' | 'y' | 'z', name: string) =>
     choices(
       [
         {
           label: '−90',
           onClick: () =>
             store.set((s) => ({
-              initialRot: { ...s.initialRot, [axis]: s.initialRot[axis] - 90 },
+              initialRot: { ...s.initialRot, [axis]: wrap(s.initialRot[axis] - 90) },
             })),
         },
         {
           label: '+90',
           onClick: () =>
             store.set((s) => ({
-              initialRot: { ...s.initialRot, [axis]: s.initialRot[axis] + 90 },
+              initialRot: { ...s.initialRot, [axis]: wrap(s.initialRot[axis] + 90) },
             })),
         },
         {
@@ -74,7 +76,7 @@ export function createSettingsPanel(store: Store<ViewState>, ens: Ensemble, act:
           onClick: () => store.set((s) => ({ initialRot: { ...s.initialRot, [axis]: 0 } })),
         },
       ],
-      label,
+      (s) => `Rot ${name}   ${Math.round(s.initialRot[axis])}°`,
     );
 
   const settingsTab: Control[] = [
@@ -120,9 +122,11 @@ export function createSettingsPanel(store: Store<ViewState>, ens: Ensemble, act:
       ],
       'Right-drag turn axis',
     ),
-    offset('x', 'Initial offset: Rot X'),
-    offset('y', 'Rot Y'),
-    offset('z', 'Rot Z'),
+    slider(store, 'yaw', (v) => `Turn ${Math.round(v)}° (right-drag)`, -180, 180, 1),
+    section('Initial offset'),
+    offset('x', 'X'),
+    offset('y', 'Y'),
+    offset('z', 'Z'),
     section('Motion'),
     check(store, 'showTrail', 'Trail (fades and shrinks)'),
     slider(store, 'trailLength', (v) => `Trail length ${v} steps`, 1, 10, 1),

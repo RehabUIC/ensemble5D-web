@@ -71,17 +71,14 @@ export function check(store: Store<ViewState>, key: BoolKey, text: string): Cont
 /** A row of buttons; the one whose `isOn` is true is lit. */
 export function choices(
   items: { label: string; onClick: () => void; isOn?: (s: ViewState) => boolean }[],
-  label?: string,
+  label?: string | ((s: ViewState) => string),
 ): Control {
   const btns = items.map((it) => h('button', { class: 'btn', onclick: it.onClick }, it.label));
+  const lbl = label ? h('span', { class: 'lbl' }, typeof label === 'string' ? label : '') : null;
   return {
-    el: h(
-      'div',
-      { class: 'opt' },
-      label ? h('span', { class: 'lbl' }, label) : null,
-      h('div', { class: 'btnrow' }, ...btns),
-    ),
+    el: h('div', { class: 'opt' }, lbl, h('div', { class: 'btnrow' }, ...btns)),
     sync(s) {
+      if (lbl && typeof label === 'function') lbl.textContent = label(s);
       btns.forEach((b, k) => b.classList.toggle('lit', !!items[k].isOn?.(s)));
     },
   };

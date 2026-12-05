@@ -31,6 +31,17 @@ import {
 } from './state';
 import { createStore } from './store';
 
+// the reset icons (as Unity's reset_position / reset_rotation / reset_scale)
+const svg = (body: string) =>
+  `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const ICON_POSITION = svg(
+  '<path d="M12 2v20M2 12h20"/><path d="M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
+);
+const ICON_ROTATION = svg('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v5h-5"/>');
+const ICON_SCALE = svg(
+  '<rect x="3" y="11" width="10" height="10" rx="1"/><path d="M13 3h8v8M21 3l-9 9"/>',
+);
+
 export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): void {
   const store = createStore<ViewState>(initialState(ens, datasetId));
   const computer = new Computer(ens);
@@ -57,21 +68,24 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     delCoreBtn,
   );
   const optionsBtn = h('button', { class: 'btn' }, 'Hide options');
+  const iconBtn = (title: string, svg: string, onclick: () => void) => {
+    const b = h('button', { class: 'btn icon', title, onclick });
+    b.innerHTML = svg;
+    return b;
+  };
   const topRight = h(
     'div',
     { class: 'topright' },
-    h(
-      'button',
-      { class: 'btn', title: 'Back to the start: turn and position', onclick: () => resetView() },
-      'Reset',
-    ),
-    h('button', { class: 'btn', onclick: () => scene.resetMain() }, 'Fit view'),
+    h('span', { class: 'reset-label' }, 'Reset'),
+    iconBtn('Reset position', ICON_POSITION, () => scene.resetMain()),
+    iconBtn('Reset rotation', ICON_ROTATION, () => store.set({ yaw: 0, pitch: 0 })),
+    iconBtn('Reset scale', ICON_SCALE, () => scene.resetScale()),
     optionsBtn,
   );
   const help = h(
     'div',
     { class: 'help' },
-    'Left click: pick · right-drag: turn · wheel: nearer / farther · middle-drag: move · ← →: time',
+    'Left click: pick · right-drag: turn · wheel: nearer / farther · middle-drag: move',
   );
   root.append(view, links, dock, topLeft, topRight, help);
   optionsBtn.addEventListener('click', () => store.set((s) => ({ settingsOpen: !s.settingsOpen })));
@@ -79,6 +93,9 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   const viewer = createViewer(view);
   const scene = new EnsembleScene(viewer.scene, RUN_PALETTE);
   const dims: [number, number, number] = [ens.X, ens.Y, ens.Z];
+  scene.setFloorGrid(
+    new THREE.Vector3(ens.X, ens.Y, ens.Z).divideScalar(Math.max(ens.X, ens.Y, ens.Z)),
+  );
 
   const runCards = createRunCards(store, ens.runNames);
   const timeline = createTimeline(store, ens.T);
@@ -110,11 +127,6 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   const panel = createSettingsPanel(store, ens, actions);
   const chain = createChainCards(store, scene, ens.params, ens.T, actions);
   root.append(runCards.root, timeline.root, panel.root);
-
-  const resetView = () => {
-    store.set({ yaw: 0, pitch: 0 });
-    scene.resetMain();
-  };
 
   // ---- cores
   let nextCoreId = 1;
@@ -184,7 +196,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     },
     turn: (dYaw, dPitch) =>
       store.set((s) => ({
-        yaw: s.yaw - dYaw,
+        yaw: ((((s.yaw - dYaw + 180) % 360) + 360) % 360) - 180,
         pitch: s.turnBothAxes ? Math.max(-89, Math.min(89, s.pitch - dPitch)) : s.pitch,
       })),
     move: (dx, dy, dz) => scene.moveMain(dx, dy, dz),
