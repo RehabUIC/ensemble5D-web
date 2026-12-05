@@ -49,6 +49,19 @@ export interface ViewState {
   oneRun: number;
   oneRunTF: number;
   gapView: GapView;
+  /** the Analysis tab's question: −1 none, 0..6 the presets, 7 the per-voxel timing question */
+  question: number;
+  /** a preset's operations (shared by both routes), its order and whether it shows the gap */
+  qRho: RunOp;
+  qSigma: TimeOp;
+  qMemberFirst: boolean;
+  qShowGap: boolean;
+  /** hide noise: the dead band |V| < θ */
+  useTheta: boolean;
+  /** κ̂ / δ̂ / residual energy: the picked voxel, or every voxel within this radius */
+  fitRadius: number;
+  /** the Bento box view: one volume per run */
+  bento: boolean;
   delta: DeltaSettings;
   deltaNote: string;
   /** where the current δ came from: the δ card's title (δ = 0 / κ / auto / manual) */
@@ -120,6 +133,14 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     oneRun: 0,
     oneRunTF: 0,
     gapView: 'gap',
+    question: -1,
+    qRho: 'mean',
+    qSigma: 'max',
+    qMemberFirst: true,
+    qShowGap: true,
+    useTheta: true,
+    fitRadius: 0,
+    bento: false,
     delta: noDelta(M, ens.params),
     deltaNote: '',
     deltaSource: 'none',
@@ -158,6 +179,9 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
 }
 
 /** The selected runs, in order. */
+/** The Analysis tab shows a question (a preset or the Analytical view): the answer replaces the data. */
+export const questionMode = (s: ViewState): boolean => s.analytical || s.question >= 0;
+
 export const litRuns = (s: ViewState): number[] =>
   s.runSelected.flatMap((on, e) => (on ? [e] : []));
 

@@ -1,5 +1,6 @@
 // slide.ts — δ, the time alignment: each run is slid in time by δ_e steps before the statistics.
-// δ_e = κ · (p_e − p0) + extra_e   (κ: one timing law for all runs; extra: a free offset per run)
+// δ_e = blend · ( κ · (p_e − p0) + extra_e )   (κ: one timing law for all runs; extra: a free offset per run;
+// blend: 0 = raw, 1 = fully aligned)
 // The slid run at time t reads the original at t + δ_e, blending the two nearest steps.
 // Off the run's own time range the value is missing (NaN), as in the Unity viewer.
 import { valueAt, type Ensemble } from '../data/ensemble';
@@ -8,16 +9,18 @@ export interface DeltaSettings {
   kappa: number;
   p0: number;
   extra: number[];
+  blend: number;
 }
 
 export const noDelta = (M: number, params: number[]): DeltaSettings => ({
   kappa: 0,
   p0: params.length ? 0.5 * (Math.min(...params) + Math.max(...params)) : 0,
   extra: new Array(M).fill(0),
+  blend: 1,
 });
 
 export function deltaOf(d: DeltaSettings, params: number[], e: number): number {
-  return d.kappa * (params[e] - d.p0) + (d.extra[e] ?? 0);
+  return (d.blend ?? 1) * (d.kappa * (params[e] - d.p0) + (d.extra[e] ?? 0));
 }
 
 export function isNoDelta(d: DeltaSettings, params: number[]): boolean {

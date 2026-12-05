@@ -144,6 +144,12 @@ export class EnsembleScene {
     }
   }
 
+  /** Show or hide the row of small volumes and its frames (the Bento box hides them). */
+  setChainVisible(on: boolean, n: number): void {
+    this.slots.forEach((s, k) => (s.view.visible = on && k < n));
+    this.frames.forEach((f) => (f.line.visible = on));
+  }
+
   /** The frame under a screen point (frames lie flat in the plane z = 0), if any. */
   frameAt(ndc: THREE.Vector2, camera: THREE.Camera): (() => void) | undefined {
     const ray = new THREE.Raycaster();

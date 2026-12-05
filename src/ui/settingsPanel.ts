@@ -1,22 +1,25 @@
-// settingsPanel.ts — the panel on the right with three tabs: Settings (the look), Analysis (statistics,
-// analytical view, δ) and Data. Every row is bound to one setting.
+// settingsPanel.ts — the panel on the right with three tabs: Settings (the look), Analysis (the data view,
+// the questions and their answers) and Data. Every row is bound to one setting.
 import type { Store } from '../app/store';
 import type { ColorBy, ViewState, VolumeStyle } from '../app/state';
 import type { Ensemble } from '../data/ensemble';
 import { DATASETS } from '../data/loadEnsemble';
-import { deltaOf } from '../stats/slide';
-import { check, choices, custom, note, section, slider, sliderOf, type Control } from './controls';
+import type { Questions } from '../stats/questions';
+import { analysisTab, type AnalysisActions } from './analysisTab';
+import { check, choices, custom, section, slider, sliderOf, type Control } from './controls';
 import { h } from './dom';
 
-export interface PanelActions {
+export interface PanelActions extends AnalysisActions {
   resetTurn: () => void;
   fitView: () => void;
-  autoKappa: () => void;
-  autoDelta: () => void;
-  resetDelta: () => void;
 }
 
-export function createSettingsPanel(store: Store<ViewState>, ens: Ensemble, act: PanelActions) {
+export function createSettingsPanel(
+  store: Store<ViewState>,
+  ens: Ensemble,
+  act: PanelActions,
+  questions: Questions,
+) {
   const pct = (v: number) => `${Math.round(v * 100)} %`;
   const tabNames = [
     ['settings', 'Settings'],
@@ -185,45 +188,8 @@ export function createSettingsPanel(store: Store<ViewState>, ens: Ensemble, act:
     ),
   ];
 
-  // ---- analysis tab
-  const deltaList = h('div', { class: 'note' });
-
-  const analysisTab: Control[] = [
-    // Show the data: back to the runs; Analytical view: both routes side by side (as Unity's Analysis tab)
-    choices([
-      {
-        label: 'Show the data',
-        onClick: () => store.set({ analytical: false }),
-        isOn: (s) => !s.analytical,
-      },
-      {
-        label: 'Analytical view',
-        onClick: () => store.set({ analytical: true, showStats: true }),
-        isOn: (s) => s.analytical,
-      },
-    ]),
-    section('δ time alignment'),
-    sliderOf(
-      store,
-      (s) => s.delta.kappa,
-      (v) => store.set((s) => ({ delta: { ...s.delta, kappa: v }, deltaNote: '' })),
-      (v) => `κ = ${v.toFixed(2)} steps per unit p`,
-      -20,
-      20,
-      0.05,
-    ),
-    choices([
-      { label: 'Auto κ', onClick: act.autoKappa },
-      { label: 'Auto δ', onClick: act.autoDelta },
-      { label: 'Reset δ', onClick: act.resetDelta },
-    ]),
-    note((s) => s.deltaNote || 'Auto κ / Auto δ fit at the active core (pick a voxel first).'),
-    custom(deltaList, (s) => {
-      deltaList.textContent = ens.runNames
-        .map((n, e) => `${n}  δ = ${deltaOf(s.delta, ens.params, e).toFixed(2)}`)
-        .join('\n');
-    }),
-  ];
+  // ---- analysis tab (analysisTab.ts)
+  const analysis = analysisTab(store, ens, act, questions);
 
   // ---- data tab
   const info = [
@@ -246,7 +212,7 @@ export function createSettingsPanel(store: Store<ViewState>, ens: Ensemble, act:
 
   const tabs: Record<string, Control[]> = {
     settings: settingsTab,
-    analysis: analysisTab,
+    analysis,
     data: dataTab,
   };
   let shown = '';

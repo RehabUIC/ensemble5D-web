@@ -4,16 +4,19 @@ import * as THREE from 'three';
 import type { Ensemble } from '../data/ensemble';
 import { EnsembleScene } from '../render/ensembleScene';
 import { drawArrows, drawCores } from '../render/markers';
+import { BentoView } from '../render/bentoView';
+import { worldRay } from '../render/rays';
 import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
 import { centroid } from '../stats/centroid';
-import { autoDelta, autoKappa, noDelta } from '../stats/slide';
+import { presetOps } from '../stats/questions';
+import { deltaOf, noDelta } from '../stats/slide';
 import { createChainCards, slotKinds, type SlotKind } from '../ui/chainCards';
 import { h } from '../ui/dom';
 import { createRunCards } from '../ui/runCards';
 import { createSettingsPanel } from '../ui/settingsPanel';
 import { createTimeline } from '../ui/timeline';
-import { Computer, type Computed, type Stage } from './compute';
+import { Computer, questionInputs, type Computed, type Stage } from './compute';
 import { createCoreTables } from './coreTables';
 import { attachInput } from './input';
 import { arrowEnds, cropHandle, createPicker, offsetQuat, visualAxis } from './picker';
@@ -23,6 +26,8 @@ import {
   RUN_PALETTE,
   initialState,
   litRuns,
+  litSteps,
+  questionMode,
   runColour,
   type Core,
   type ViewState,
@@ -98,31 +103,69 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   const actions = {
     resetTurn: () => store.set({ yaw: 0, pitch: 0 }),
     fitView: () => scene.resetMain(),
+    // the slides (δ): fitted with the question engine at the active core (Unity's κ̂ fit / δ̂ free / Reset)
     autoKappa: () => {
-      const v = activeVoxelIndex();
-      if (v < 0)
-        return store.set({
-          deltaNote: 'Pick a voxel first (click the volume): κ̂ is fitted there.',
-        });
-      const r = autoKappa(ens, litRuns(store.get()), v);
-      store.set({ delta: r.delta, deltaNote: r.note, deltaSource: 'kappa' });
+      const s = store.get();
+      const r = computer.questions.autoKappa(questionInputs(s, ens.T, pickVoxel(s)));
+      if (!r) return store.set({ deltaNote: computer.questions.note });
+      store.set({
+        delta: { ...s.delta, kappa: r.kappa, p0: r.p0, extra: new Array(ens.M).fill(0), blend: 1 },
+        deltaSource: 'kappa',
+        deltaNote: computer.questions.note,
+      });
     },
     autoDelta: () => {
-      const v = activeVoxelIndex();
-      if (v < 0)
-        return store.set({
-          deltaNote: 'Pick a voxel first (click the volume): δ̂ is fitted there.',
-        });
+      const s = store.get();
+      const extra = computer.questions.autoDelta(questionInputs(s, ens.T, pickVoxel(s)));
       store.set({
-        delta: autoDelta(ens, litRuns(store.get()), v),
+        delta: { ...s.delta, kappa: 0, blend: 1, extra },
         deltaSource: 'auto',
-        deltaNote: 'free offsets δ̂ from each run’s peak time at the active core',
+        deltaNote: computer.questions.note,
       });
     },
     resetDelta: () =>
       store.set({ delta: noDelta(ens.M, ens.params), deltaNote: '', deltaSource: 'none' }),
+    // the Analysis tab
+    showData: () => store.set({ question: -1, analytical: false, bento: false }),
+    askAnalytical: () => {
+      const s = store.get();
+      const fresh = !s.analytical; // fresh: mean over runs, max over time, on both routes
+      store.set({
+        analytical: true,
+        question: -1,
+        bento: false,
+        showStats: true,
+        gapView: 'gap',
+        ...(fresh ? { mfRho: 'mean', tfRho: 'mean', mfSigma: 'max', tfSigma: 'max' } : {}),
+      } as Partial<ViewState>);
+    },
+    askQuestion: (i: number) => {
+      const o = presetOps(i);
+      store.set({
+        question: i,
+        analytical: false,
+        bento: false,
+        showStats: true,
+        qRho: o.rho,
+        qSigma: o.sigma,
+        qMemberFirst: o.memberFirst,
+        qShowGap: o.showGap,
+        gapView: 'gap', // a new question starts on its answer
+        deltaNote: '',
+      });
+      if (o.slides === 'autoDelta') actions.autoDelta();
+      else if (o.slides === 'autoKappa') actions.autoKappa();
+      else if (o.slides === 'reset') actions.resetDelta();
+      if (o.slides === 'autoDelta' || o.slides === 'autoKappa') {
+        // the current step moves to the aligned event
+        const s = store.get();
+        const t = computer.questions.alignedEventTime(questionInputs(s, ens.T, pickVoxel(s)));
+        if (t >= 0) store.set({ time: t });
+      }
+    },
+    showBento: () => store.set({ bento: true, question: -1, analytical: false }),
   };
-  const panel = createSettingsPanel(store, ens, actions);
+  const panel = createSettingsPanel(store, ens, actions, computer.questions);
   const chain = createChainCards(
     store,
     scene,
@@ -137,14 +180,47 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   // ---- cores
   let nextCoreId = 1;
   const tables = createCoreTables(store, ens, scene, viewer.toScreen);
+  const bento = new BentoView(RUN_PALETTE);
+  viewer.scene.add(bento.group);
+  let bentoDrag: { x: number; kappa: number } | null = null;
+  const bentoInput = {
+    press(ndc: THREE.Vector2) {
+      const ray = worldRay(viewer.camera, ndc);
+      const e = bento.under(ray);
+      bento.selected = e;
+      bentoDrag = null;
+      const x = bento.xOn(ray);
+      if (e >= 0 && x !== null) bentoDrag = { x, kappa: store.get().delta.kappa };
+      pending = true;
+    },
+    drag(ndc: THREE.Vector2) {
+      const x = bento.xOn(worldRay(viewer.camera, ndc));
+      if (!bentoDrag || x === null || bento.selected < 0) return;
+      // drag right / left: κ up / down in steps of 0.1 (one whole box = 10); every run shears by it
+      const k =
+        bentoDrag.kappa + ((x - bentoDrag.x) * 10) / Math.max(bento.boxWidth(bento.selected), 1e-4);
+      const s = store.get();
+      const d =
+        s.delta.blend < 1e-3 ? { ...s.delta, blend: 1, extra: new Array(ens.M).fill(0) } : s.delta;
+      const kappa = Math.round(k / 0.1) * 0.1;
+      if (Math.abs(kappa - d.kappa) > 1e-6)
+        store.set({ delta: { ...d, kappa }, deltaSource: 'manual' });
+    },
+    hover(ndc: THREE.Vector2) {
+      const e = bento.under(worldRay(viewer.camera, ndc));
+      if (e !== bento.hover) {
+        bento.hover = e;
+        pending = true;
+      }
+    },
+  };
 
   const activeCore = (s = store.get()): Core | undefined =>
     s.cores.find((c) => c.id === s.activeCore);
   const voxelIdx = (v: [number, number, number]) => (v[2] * ens.Y + v[1]) * ens.X + v[0];
-  const activeVoxelIndex = () => {
-    const c = activeCore();
-    return c ? voxelIdx(c.voxel) : -1;
-  };
+  /** the voxel the questions read: the active core's, or the middle of the volume */
+  const pickVoxel = (s: ViewState): [number, number, number] =>
+    activeCore(s)?.voxel ?? [Math.floor(ens.X / 2), Math.floor(ens.Y / 2), Math.floor(ens.Z / 2)];
 
   const addCore = (voxel?: [number, number, number]) => {
     const s = store.get();
@@ -198,11 +274,15 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   attachInput(viewer.canvas, {
     press: (ndc) => {
       viewer.scene.updateMatrixWorld();
-      picker.press(ndc);
+      if (store.get().bento) bentoInput.press(ndc);
+      else picker.press(ndc);
     },
-    drag: (ndc) => picker.drag(ndc),
-    release: () => picker.release(),
-    hover: (ndc) => picker.hover(ndc),
+    drag: (ndc) => (store.get().bento ? bentoInput.drag(ndc) : picker.drag(ndc)),
+    release: () => {
+      bentoDrag = null;
+      picker.release();
+    },
+    hover: (ndc) => (store.get().bento ? bentoInput.hover(ndc) : picker.hover(ndc)),
     turn: (dYaw, dPitch) =>
       store.set((s) => ({
         yaw: ((((s.yaw - dYaw + 180) % 360) + 360) % 360) - 180,
@@ -251,10 +331,8 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   }
 
   function mainStageOf(c: Computed, s: ViewState): Stage {
-    if (s.analytical) {
-      const st = s.gapView === 'gap' ? c.gap : s.gapView === 'tf' ? c.tf?.final : c.mf?.final;
-      return st ?? c.original;
-    }
+    // a question (or the Analytical view): its answer replaces the data
+    if (questionMode(s)) return computer.answer(s, pickVoxel(s));
     // TF − MF on: the big volume shows the order gap (as in Unity)
     if (s.showStats && s.showGap && c.gap) return c.gap;
     // the big volume shows the chain's final result; colour by run / time and the trail show the data
@@ -269,7 +347,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       style: styleIndex(s.style),
       colorBy: isMain && st.keys && s.colorBy !== 'value' ? (s.colorBy === 'run' ? 1 : 2) : 0,
       opacity: s.opacity,
-      vMin: 0,
+      vMin: st.vMin ?? 0,
       vMax: st.vMax,
       steps: s.raySteps,
       shading: s.shading,
@@ -309,6 +387,15 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       slot.view.setValues(st.values, ens.X, ens.Y, ens.Z);
       slot.view.setLook(look(st, false));
     });
+
+    // the Bento box: one volume per run instead of the big volume, its row and the tables
+    const inBento = s.bento;
+    root.classList.toggle('bento', inBento);
+    scene.main.root.visible = !inBento;
+    scene.setChainVisible(!inBento, kinds.length);
+    tables.setVisible(!inBento);
+    bento.group.visible = inBento;
+    if (inBento) updateBento(s, c, look);
 
     drawMarkers(s);
     drawArrows(
@@ -378,6 +465,65 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       s.showCropBox ? [0, 1, 2, 3, 4, 5].map((h) => cropHandle(h, s.crop)) : null,
       picker.state.cropDrag >= 0 ? picker.state.cropDrag : picker.state.cropHover,
     );
+  }
+
+  // one volume per run: run e slid by δ_e over the timeline's steps (with the trail), the strongest value per voxel
+  function updateBento(
+    s: ViewState,
+    c: Computed,
+    look: (st: Stage, isMain: boolean) => Parameters<typeof scene.main.setLook>[0],
+  ): void {
+    const r = viewer.renderer.domElement;
+    const visH =
+      2 * viewer.camera.position.z * Math.tan(THREE.MathUtils.degToRad(viewer.camera.fov / 2));
+    const inset = s.settingsOpen ? 332 : 0;
+    const W = (visH * Math.max(r.clientWidth - inset, 100)) / Math.max(r.clientHeight, 1);
+    const longest = Math.max(ens.X, ens.Y, ens.Z);
+    const box = new THREE.Vector3(ens.X, ens.Y, ens.Z).divideScalar(longest);
+    const m = new THREE.Matrix4().makeRotationFromQuaternion(offsetQuat(s.initialRot)).elements;
+    const tr = (i: number) =>
+      Math.abs(m[i]) * box.x + Math.abs(m[i + 4]) * box.y + Math.abs(m[i + 8]) * box.z;
+    bento.layout(
+      ens.M,
+      W * 0.97,
+      visH,
+      new THREE.Vector3(0, 0, 0),
+      box,
+      scene.main.box.quaternion,
+      new THREE.Vector3(tr(0), tr(1), tr(2)),
+    );
+    // the steps the timeline shows now, and the trail before them (fading)
+    const steps = litSteps(s, ens.T).map((t) => [t, 1]);
+    if (s.showTrail && s.timelineMode !== 'all') {
+      const t0 = steps[0]?.[0] ?? 0;
+      for (let k = 1; k <= s.trailLength && t0 - k >= 0; k++)
+        steps.push([t0 - k, 1 - k / (s.trailLength + 1)]);
+    }
+    const stage: Stage = {
+      values: new Float32Array(0),
+      units: 'data',
+      vMax: Math.max(ens.meta.data_max, 1e-6) * s.brightAt,
+    };
+    for (let e = 0; e < ens.M; e++) {
+      const d = deltaOf(s.delta, ens.params, e);
+      const key = JSON.stringify([steps, d, s.windowOn, s.windowLo, s.windowHi]);
+      bento.setCell(
+        e,
+        key,
+        () => {
+          const out = new Float32Array(c.ens.N3);
+          for (const [t, w] of steps)
+            for (let v = 0; v < c.ens.N3; v++) {
+              const x = c.slide.get(e, t, v) * w;
+              if (x > out[v]) out[v] = x; // slid off the run's window (NaN): nothing there
+            }
+          return out;
+        },
+        [ens.X, ens.Y, ens.Z],
+        look(stage, false),
+        { name: ens.runNames[e], colour: runColour(e), kappa: s.delta.kappa, delta: d },
+      );
+    }
   }
 
   function hasData(c: Computed, e: number, v: number): boolean {

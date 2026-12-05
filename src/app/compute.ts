@@ -11,8 +11,9 @@ import {
   type Selection,
 } from '../stats/chain';
 import { runUnits, timeUnits, type RunOp, type TimeOp, type Units } from '../stats/ops';
+import { Questions, type QuestionInputs } from '../stats/questions';
 import { Slide } from '../stats/slide';
-import { litRuns, litSteps, type ViewState } from './state';
+import { litRuns, litSteps, questionMode, type ViewState } from './state';
 
 export interface Stage {
   /** the values (X × Y × Z) */
@@ -20,8 +21,9 @@ export interface Stage {
   /** keys for colouring by run / time (only for composed data) */
   keys?: Float32Array;
   units: Units;
-  /** the colour scale's top value */
+  /** the colour scale's top value (and bottom, 0 when not given) */
   vMax: number;
+  vMin?: number;
   /** for argmax: the steps it spans */
   isTime?: boolean;
 }
@@ -52,9 +54,85 @@ export function windowData(ens: Ensemble, lo: number, hi: number): Ensemble {
   return makeEnsemble({ ...ens.meta, data_min: 0, data_max: 1 }, out);
 }
 
+/** The question engine's inputs from the settings (a preset shares its operations between both routes). */
+export function questionInputs(
+  s: ViewState,
+  T: number,
+  voxel: [number, number, number],
+): QuestionInputs {
+  const steps = new Set(litSteps(s, T));
+  const preset = !s.analytical;
+  return {
+    active: s.runSelected,
+    timeOn: Array.from({ length: T }, (_, t) => steps.has(t)),
+    time: s.time,
+    voxel,
+    fracThreshold: s.fracH,
+    useTheta: s.useTheta,
+    rho: preset ? s.qRho : s.mfRho,
+    sigma: preset ? s.qSigma : s.mfSigma,
+    rhoTF: preset ? s.qRho : s.tfRho,
+    sigmaTF: preset ? s.qSigma : s.tfSigma,
+    oneRun: s.oneRun,
+    oneRunTF: preset ? s.oneRun : s.oneRunTF,
+    memberFirst: preset ? s.qMemberFirst : true,
+    showGap: preset ? s.qShowGap : true,
+    perVoxel: s.question === 7,
+    kappa: s.delta.kappa,
+    p0: s.delta.p0,
+    blend: s.delta.blend,
+    extra: s.delta.extra,
+    fitRadius: s.fitRadius,
+  };
+}
+
 export class Computer {
   private cache = new Map<string, { key: string; value: unknown }>();
-  constructor(private readonly base: Ensemble) {}
+  readonly questions: Questions;
+  private answerKey = '';
+  private pickKey = '';
+  constructor(private readonly base: Ensemble) {
+    this.questions = new Questions(base);
+  }
+
+  /**
+   * The answer shown on the big volume in a question (RunTimeGridViewer.FillShownAnswer): V, or with both routes the
+   * chosen TF − MF / TF / MF. Values under the dead band θ (hide noise) and under the scale's bottom are not drawn.
+   */
+  answer(s: ViewState, voxel: [number, number, number]): Stage {
+    const q = this.questions;
+    const inp = questionInputs(s, this.base.T, voxel);
+    const key = JSON.stringify({ ...inp, voxel: 0 });
+    if (key !== this.answerKey) {
+      this.answerKey = key;
+      this.pickKey = JSON.stringify(voxel);
+      q.recompute(inp);
+    } else if (JSON.stringify(voxel) !== this.pickKey) {
+      this.pickKey = JSON.stringify(voxel);
+      q.updatePicked(inp);
+    }
+    return this.memo('answer', [key, s.gapView], () => {
+      const n = q.V.length;
+      const values = new Float32Array(n);
+      let lo = q.scaleLo;
+      let hi = q.scaleHi;
+      let floor = Math.max(lo, inp.useTheta ? q.theta : 0);
+      if (inp.showGap && s.gapView !== 'gap') {
+        // one route's own result (the difference's two parts), on its own scale, no dead band
+        const tf = s.gapView === 'tf';
+        const src = tf ? q.VTF : q.VMF;
+        const rr = tf ? inp.rhoTF : inp.rho;
+        const ss = tf ? inp.sigmaTF : inp.sigma;
+        const abs = rr === 'slope';
+        for (let i = 0; i < n; i++) values[i] = abs ? Math.abs(src[i]) : src[i];
+        if (ss === 'argmax' && rr !== 'std' && rr !== 'slope') [lo, hi] = [0, this.base.T - 1];
+        else [lo, hi] = range(values);
+        floor = lo;
+      } else for (let i = 0; i < n; i++) values[i] = q.showsAbs ? Math.abs(q.V[i]) : q.V[i];
+      for (let i = 0; i < n; i++) if (!(values[i] > floor)) values[i] = 0; // not drawn there: nothing to pick
+      return { values, units: 'data' as Units, vMin: lo, vMax: hi };
+    });
+  }
 
   private memo<T>(name: string, key: unknown, make: () => T): T {
     const k = JSON.stringify(key);
@@ -112,7 +190,7 @@ export class Computer {
           ),
         );
     const out: Computed = { ens, slide, sel, original, slid };
-    if (!s.showStats && !s.analytical) return out;
+    if (!s.showStats && !questionMode(s)) return out;
 
     const routeKey = (r: Route) => [...selKey, s.delta, r, s.brightAt];
     const mfOf = (r: Route) =>
@@ -124,9 +202,14 @@ export class Computer {
         chainStages(timeFirst(ens, slide, sel, r), r, false, dataMax, s.brightAt),
       );
 
-    if (s.analytical) {
-      const mfRoute: Route = { rho: s.mfRho, sigma: s.mfSigma, oneRun: s.oneRun };
-      const tfRoute: Route = { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRunTF };
+    if (questionMode(s)) {
+      // the Analytical view: each route its own operations; a preset: one pair for both routes
+      const mfRoute: Route = s.analytical
+        ? { rho: s.mfRho, sigma: s.mfSigma, oneRun: s.oneRun }
+        : { rho: s.qRho, sigma: s.qSigma, oneRun: s.oneRun };
+      const tfRoute: Route = s.analytical
+        ? { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRunTF }
+        : { rho: s.qRho, sigma: s.qSigma, oneRun: s.oneRun };
       out.mf = mfOf(mfRoute);
       out.tf = tfOf(tfRoute);
       out.gap = gapStage(out.tf.final, out.mf.final, s.brightAt);
@@ -207,4 +290,18 @@ function gapStage(tf: Stage, mf: Stage, brightAt: number): Stage {
   const values = new Float32Array(n);
   for (let i = 0; i < n; i++) values[i] = Math.abs(tf.values[i] - mf.values[i]);
   return { values, units: 'spread', vMax: Math.max(peakOf(values), 1e-6) * brightAt };
+}
+
+function range(a: Float32Array): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    if (Number.isNaN(x)) continue;
+    if (x < lo) lo = x;
+    if (x > hi) hi = x;
+  }
+  if (!Number.isFinite(lo)) return [0, 1];
+  lo = Math.max(0, lo);
+  return [lo, hi > lo ? hi : lo + 1e-3];
 }
