@@ -54,10 +54,11 @@ npm run dev
 ### The data sets
 
 - `ball_speed`: a ball moving through a box; each run a different speed.
-- `lungs`: one breath per run as a 4D CT (each voxel holds the tissue there; the lungs move, their tissue keeps its
-  value), made by `scripts/make_lungs.py` (synthetic). The runs are
-  built so every pair of over-runs / over-time statistics shows its effect: a timing law (p = breathing rate), deep and
-  shallow breaths, an obstructive group, a late start, a hiccup, a collapsed patch, a scanner offset, CT noise.
+- `lungs`: one patient scanned on the 1st of each month (runs m01–m10, p = month), each scan a CT of one breath,
+  made by `scripts/make_lungs.py` (synthetic). Each voxel holds the tissue there; the lungs move, their tissue keeps its
+  value. The left lung is sick: a tumour grows in its lower lobe, the lung shrinks and moves less, a little more every
+  month; the right lung stays healthy. Visits differ too (a deep breath, a shallow one, a held breath, a hiccup), so
+  every pair of over-runs / over-time statistics shows its effect.
 
 ### Adding a dataset
 

@@ -1,27 +1,28 @@
-"""Make the synthetic "lungs" ensemble: 10 runs, one breath each, as a 4D CT of the lungs. A CT voxel holds the tissue
-that is there in space: each piece of lung keeps its own value (tissue, bright vessels, dark airways) and only moves
-as the lungs breathe. A voxel changes over time only when the organ moves into or out of it.
+"""Make the synthetic "lungs" ensemble: one patient scanned on the 1st of each month for 10 months (the runs), each
+scan a 4D CT of one breath (the time steps). A CT voxel holds the tissue that is there in space: each piece of lung
+keeps its own value (tissue, bright vessels, dark airways) and only moves as the lungs breathe. A voxel changes over
+time only when the organ moves into or out of it.
 
 Usage:  python scripts/make_lungs.py
 Writes: public/data/lungs/meta.json and public/data/lungs/ensemble.u8.gz  (values as bytes, 0..255 = 0..1)
 
 Anatomy (end-expiration reference, centimetres; x = patient left (+) / right (-), y = up, z = front (+)):
   trachea → carina → two main bronchi → a bronchial tree; two lungs (domed apex, diaphragm dome below, the right
-  lung bigger, a cardiac notch in the left); a vessel tree from each hilum (dark lines: blood holds no gas).
+  lung bigger, a cardiac notch in the left); a vessel tree from each hilum; a mottled tissue texture.
 Breathing: the diaphragm moves down and the chest out (the lungs grow), then back. The lower and back (dependent)
 lung moves later.
 
-The runs (p = breathing rate, the run parameter): built so every pair of the "TF vs MF combinations" sheet shows
-its effect.
-  timing law     peak time falls with p (faster breathers peak earlier)  → mean/max gap, κ̂, the slope over p
-  regional lag   the dependent lung lags more in slow breathers           → κ(x) changes across the lung
-  depth          m03 deep, m06 shallow (the lungs move further / less)   → how far each run reaches (std over runs)
-  regimes        m07–m09 obstructive (larger at rest, slow incomplete exhale) → shape, trough, duration above h
-  violators      m05 starts late (breath-hold), m10 hiccups (double peak) → flagged runs, ambiguous timing
-  collapse       m02: a collapsed patch, right lower lobe (dense, does not move) → per-voxel outliers, no-signal runs
-                 m08: a stiff patch, left lower lobe (barely moves)
-  offset         m04: a constant scanner offset                          → runs that differ only by a constant
-  noise          CT noise σ = 0.012                                       → the dead band θ, the one-clear-peak test
+The disease (the left lung only, a little more every month; the right lung stays healthy):
+  a tumour in the left lower lobe grows from a few millimetres to ~5 cm across; the whole left lung shrinks and its
+  base pulls up; the left lung moves less when breathing.
+The runs (p = the month, 1..10), so every pair of the "TF vs MF combinations" sheet still shows its effect:
+  timing law     the patient breathes faster as the months go: the breath peaks earlier → mean/max gap, κ̂, slope over p
+  regional lag   the dependent lung lags more in slower breaths                        → κ(x) changes across the lung
+  the left lung  shrinks, moves less, the tumour grows                                 → slope over p (change per month)
+  depth          m03 a deep breath, m06 a shallow one                                  → how far each scan reaches
+  regimes        early months vs late months (healthy vs sick)                         → shape, duration above h
+  odd visits     m05 holds the breath before breathing (late), m10 hiccups (two peaks) → flagged runs, ambiguous timing
+  noise          CT noise σ = 0.012                                                    → the dead band θ, the peak test
 """
 
 import gzip
@@ -36,20 +37,21 @@ X, Y, Z, T = 64, 60, 44, 20  # 5 mm voxels: 32 × 30 × 22 cm
 VOX = 0.5  # cm
 NOISE = 0.012
 
-# ---------------------------------------------------------------- the runs
-#        name   p     depth  kind
+# ---------------------------------------------------------------- the runs: one scan a month
+#        name  month  breathing rate  depth  kind
 RUNS = [
-    ("m01", 1.70, 0.75, "healthy"),
-    ("m02", 1.60, 0.75, "collapse"),
-    ("m03", 1.50, 1.00, "deep"),
-    ("m04", 1.40, 0.75, "offset"),
-    ("m05", 1.30, 0.75, "late"),
-    ("m06", 1.20, 0.45, "shallow"),
-    ("m07", 1.10, 0.60, "obstructive"),
-    ("m08", 1.00, 0.55, "obstructive_patch"),
-    ("m09", 0.90, 0.60, "obstructive"),
-    ("m10", 0.80, 0.75, "hiccup"),
+    ("m01", 1, 1.00, 0.80, "usual"),
+    ("m02", 2, 1.06, 0.78, "usual"),
+    ("m03", 3, 1.10, 1.00, "deep"),
+    ("m04", 4, 1.17, 0.74, "usual"),
+    ("m05", 5, 1.22, 0.74, "late"),
+    ("m06", 6, 1.28, 0.48, "shallow"),
+    ("m07", 7, 1.35, 0.68, "usual"),
+    ("m08", 8, 1.40, 0.66, "usual"),
+    ("m09", 9, 1.47, 0.64, "usual"),
+    ("m10", 10, 1.52, 0.66, "hiccup"),
 ]
+TUMOUR = np.array([8.4, -4.2, -3.4])  # left lower lobe, towards the back (reference cm)
 
 # ---------------------------------------------------------------- geometry (reference = end-expiration)
 xs = (np.arange(X) + 0.5) * VOX - X * VOX / 2
@@ -144,10 +146,6 @@ texture = gaussian_filter(RNG.normal(0, 1, FX.shape), 2.2)
 texture = 1 + 0.16 * texture / texture.std()
 vessels = gaussian_filter(vessels, 0.6)
 
-# patches (reference centres): m02 collapsed right lower lobe at the back, m08 a poorly ventilated left lower patch
-PATCH_R = (np.array([-8.0, -5.5, -5.0]), 3.4)
-PATCH_L = (np.array([8.2, -6.0, -3.5]), 3.0)
-
 
 def sample_fine(field, x, y, z):
     """Sample a fine reference-grid field at reference points (cm)."""
@@ -177,9 +175,9 @@ def waveform(s, Ti, Te, kind):
     return w
 
 
-def run_timing(p, kind):
-    onset = 1.0 + 3.0 * (1.7 - p) / 0.9 + RNG.normal(0, 0.15)  # the timing law: faster breath starts earlier
-    Ti = 4.4 * 1.3 / p  # and its inhale is shorter
+def run_timing(rate, kind):
+    onset = 1.0 + 3.0 * (1.6 - rate) / 0.6 + RNG.normal(0, 0.15)  # the timing law: a faster breath starts earlier
+    Ti = 4.4 * 1.3 / rate  # and its inhale is shorter
     Te = 1.35 * Ti
     if kind == "late":
         onset += 4.0  # breath-hold before the breath: breaks the law
@@ -203,39 +201,43 @@ def sample_ref(field, x, y, z):
     return sample_fine(field, x, y, z)
 
 
-def patch_weight(rx, ry, rz, patch):
-    """1 inside a patch, fading to 0 just outside it (reference coordinates)."""
-    d = np.linalg.norm(np.stack([rx, ry, rz], -1) - patch[0], axis=-1)
-    return np.clip((patch[1] + 1.0 - d) / 1.0, 0, 1)
-
-
 out = np.zeros((len(RUNS), T, Z, Y, X), np.float32)
-for e, (name, p, depth, kind) in enumerate(RUNS):
-    onset, Ti, Te = run_timing(p, kind)
-    amp = depth / 0.75  # how far this run's lungs move (deep 1.33, shallow 0.6)
+lump = gaussian_filter(RNG.normal(0, 1, (24, 24, 24)), 3.0)  # the tumour's uneven edge
+lump = lump / lump.std()
+CXL, CYL, CZL = LUNGS[1]["c"]
+for e, (name, month, rate, depth, kind) in enumerate(RUNS):
+    onset, Ti, Te = run_timing(rate, kind)
+    amp = depth / 0.75  # how far this scan's lungs move (deep 1.33, shallow 0.64)
+    sick = (month - 1) / 9  # how far the disease has gone: 0 in month 1, 1 in month 10
+    left = 1 / (1 + np.exp(-(GX - 0.4) / 0.8))  # 1 on the left side, 0 on the right (smooth)
     for t in range(T):
-        # the local phase of the breath: the lower and back (dependent) lung moves later, more so in slow breathers
+        # the local phase of the breath: the lower and back (dependent) lung moves later, more so in slower breaths
         dep = np.clip(0.5 - 0.04 * GZ - 0.03 * GY, 0, 1)
-        lag = dep * 2.6 * (1.3 / p) - 0.8
+        lag = dep * 2.6 * (1.3 / rate) - 0.8
         w = waveform(t - onset - lag, Ti, Te, kind) * amp
-        # patches: m02's collapsed right lower lobe does not move; m08's left lower patch barely does
-        if kind == "collapse":
-            w = w * (1 - patch_weight(GX, GY, GZ, PATCH_R))
-        if kind == "obstructive_patch":
-            w = w * (1 - 0.7 * patch_weight(GX, GY, GZ, PATCH_L))
+        w = w * (1 - 0.55 * sick * left)  # the sick left lung moves less
         w = gaussian_filter(w, 1.0)  # tissue moves smoothly
         # where each voxel's tissue came from (apex and spine fixed; the diaphragm goes down, the chest out)
         sx, sy, sz = 1 + 0.05 * w, 1 + 0.17 * w, 1 + 0.07 * w
-        cx = np.where(GX < 0, LUNGS[0]["c"][0], LUNGS[1]["c"][0])
+        cx = np.where(GX < 0, LUNGS[0]["c"][0], CXL)
         rx = cx + (GX - cx) / sx
         ry = APEX - (APEX - GY) / sy
         rz = -9.0 + (GZ + 9.0) / sz
+        # the left lung shrinks a little every month (all over), and its base pulls up
+        k = 1 - 0.06 * sick
+        ky = k * (1 - 0.04 * sick)
+        rx = np.where(GX > 0.4, CXL + (rx - CXL) / k, rx)
+        rz = np.where(GX > 0.4, CZL + (rz - CZL) / k, rz)
+        ry = np.where(GX > 0.4, APEX - (APEX - ry) / ky, ry)
         vol = sample_ref(tissue_fine, rx, ry, rz)
-        if kind == "collapse":  # collapsed lung is denser (no air in it), and stays so
-            pw = patch_weight(rx, ry, rz, PATCH_R) * (sample_ref(fine_inside.astype(np.float32), rx, ry, rz) > 0.5)
-            vol = np.maximum(vol, 0.95 * pw)
-        if kind == "offset":
-            vol = np.where(vol > 0.02, vol + 0.05, vol)  # a constant scanner offset (the same in every scan)
+        # the tumour: dense tissue, fixed to the lung around it (it moves with the breath), growing every month
+        d = np.stack([rx, ry, rz], -1) - TUMOUR
+        r = np.linalg.norm(d, axis=-1)
+        u = np.clip((d / np.maximum(r[..., None], 1e-6)) * 10 + 12, 0, 23).astype(int)
+        edge = (0.35 + 2.3 * sick) * (1 + 0.2 * lump[u[..., 0], u[..., 1], u[..., 2]])
+        inside_lung = sample_ref(fine_inside.astype(np.float32), rx, ry, rz) > 0.5
+        tumour = np.clip((edge - r) / 0.4 + 0.5, 0, 1) * inside_lung
+        vol = np.maximum(vol, 0.92 * tumour)
         vol = gaussian_filter(vol, 0.5)  # the scanner's blur (partial volume)
         vol = vol + RNG.normal(0, NOISE, vol.shape) * (vol > 0.015)  # CT noise in each scan
         out[e, t] = np.clip(vol, 0, 1)
@@ -253,16 +255,16 @@ meta = {
     "data_max": 1.0,
     "noise_sigma": NOISE,
     "members": [r[0] for r in RUNS],
-    "member_params": [r[1] for r in RUNS],
+    "member_params": [float(r[1]) for r in RUNS],
     "voxel_mm": VOX * 10,
     "data_file": "ensemble.u8.gz",
     "dtype": "uint8",
-    "title": "Lungs breathing (synthetic CT)",
+    "title": "Lungs, monthly scans (synthetic CT)",
     "description": (
-        "CT of one breath per run (synthetic): each voxel holds the tissue there; the lungs move, their tissue keeps "
-        "its value. p = breathing rate. "
-        "m03 deep, m06 shallow, m07-m09 obstructive (slow, incomplete exhale), m05 starts late, m10 hiccups, "
-        "m02 a collapsed patch (right lower lobe), m08 a poorly ventilated patch, m04 a scanner offset."
+        "One patient scanned on the 1st of each month (runs m01..m10, p = month); each scan a CT of one breath. "
+        "The left lung is sick: a tumour in its lower lobe grows, the lung shrinks and moves less, a little more "
+        "every month. The right lung stays healthy. m03 a deep breath, m06 a shallow one, m05 a held breath "
+        "(late start), m10 a hiccup."
     ),
 }
 (dst / "meta.json").write_text(json.dumps(meta, indent=2))
