@@ -158,6 +158,31 @@ export function createSettingsPanel(store: Store<ViewState>, ens: Ensemble, act:
       ],
       'Values on the tables',
     ),
+    section('Raw table'),
+    slider(
+      store,
+      'rawTableDepth',
+      (v) => `Raw table behind: ${pct(v)} of the volume depth`,
+      0,
+      1.5,
+      0.01,
+    ),
+    slider(
+      store,
+      'rawTableHeight',
+      (v) => `Raw table height: ${v.toFixed(2)} rows up (0 = same height)`,
+      0,
+      20,
+      0.1,
+    ),
+    slider(
+      store,
+      'newTableTransparency',
+      (v) => `New table transparency ${pct(v)} (0 = solid)`,
+      0,
+      1,
+      0.01,
+    ),
   ];
 
   // ---- analysis tab

@@ -6,17 +6,15 @@ import { EnsembleScene } from '../render/ensembleScene';
 import { drawArrows, drawCores } from '../render/markers';
 import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
-import { voxelTable, type Route } from '../stats/chain';
 import { centroid } from '../stats/centroid';
-import { autoDelta, autoKappa, deltaOf, noDelta } from '../stats/slide';
+import { autoDelta, autoKappa, noDelta } from '../stats/slide';
 import { createChainCards, slotKinds, type SlotKind } from '../ui/chainCards';
-import { CoreTable } from '../ui/coreTable';
-import { createWindow, type DockWindow } from '../ui/dock';
 import { h } from '../ui/dom';
 import { createRunCards } from '../ui/runCards';
 import { createSettingsPanel } from '../ui/settingsPanel';
 import { createTimeline } from '../ui/timeline';
 import { Computer, type Computed, type Stage } from './compute';
+import { createCoreTables } from './coreTables';
 import { attachInput } from './input';
 import { arrowEnds, cropHandle, createPicker, offsetQuat, visualAxis } from './picker';
 import {
@@ -48,12 +46,6 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
 
   // ---- the page
   const view = h('div', { class: 'view' });
-  const links = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  links.setAttribute('class', 'links');
-  const link = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-  link.setAttribute('stroke-width', '2');
-  links.append(link);
-  const dock = h('div', { class: 'dock' });
   const addCoreBtn = h(
     'button',
     { class: 'btn', title: 'Add a core: a picked voxel with its run × time table' },
@@ -91,7 +83,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     { class: 'help' },
     'Left click: pick · right-drag: turn · wheel: nearer / farther · middle-drag: move',
   );
-  root.append(view, links, dock, topLeft, topRight, help);
+  root.append(view, topLeft, topRight, help);
   optionsBtn.addEventListener('click', () => store.set((s) => ({ settingsOpen: !s.settingsOpen })));
 
   const viewer = createViewer(view);
@@ -144,10 +136,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
 
   // ---- cores
   let nextCoreId = 1;
-  const windows = new Map<number, { win: DockWindow; table: CoreTable }>();
-  const tip = h('div', { class: 'tip' });
-  tip.style.display = 'none';
-  document.body.append(tip);
+  const tables = createCoreTables(store, ens, scene, viewer.toScreen);
 
   const activeCore = (s = store.get()): Core | undefined =>
     s.cores.find((c) => c.id === s.activeCore);
@@ -185,7 +174,6 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   });
 
   // ---- mouse on the 3D view
-  let lastComputed: Computed | null = null;
   let mainStage: Stage | null = null;
   const picker = createPicker({
     store,
@@ -199,7 +187,12 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       if (f) f();
       return !!f;
     },
-    onCorePress: () => {},
+    onCorePress: (core) => tables.doubleClickCheck(core),
+    rowPress: (ray, hitsVolume) => tables.rowPress(ray, hitsVolume),
+    rowDrag: (ray) => tables.rowDragTo(ray),
+    rowRelease: () => tables.rowRelease(),
+    rowHover: (ray) => tables.rowHoverAt(ray),
+    tableUnder: (ray) => tables.tableUnder(ray),
     changed: () => drawMarkers(store.get()),
   });
   attachInput(viewer.canvas, {
@@ -225,13 +218,14 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   viewer.onFrame.add(() => {
     scene.tick();
     const now = performance.now();
-    if (picker.tick((now - lastFrame) / 1000)) drawMarkers(store.get());
+    const dt = (now - lastFrame) / 1000;
+    if (picker.tick(dt)) drawMarkers(store.get());
     lastFrame = now;
     if (pending) {
       pending = false;
       refresh(store.get());
     }
-    updateLink();
+    tables.frame(dt);
   });
   viewer.onResize.add(() => layoutPanels(store.get()));
 
@@ -270,7 +264,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
 
   function refresh(s: ViewState): void {
     const c = computer.run(s);
-    lastComputed = c;
+
     const look = (st: Stage, isMain: boolean) => ({
       style: styleIndex(s.style),
       colorBy: isMain && st.keys && s.colorBy !== 'value' ? (s.colorBy === 'run' ? 1 : 2) : 0,
@@ -346,7 +340,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     addCoreBtn.disabled = s.cores.length >= MAX_CORES;
     delCoreBtn.disabled = !(active && s.armed); // only an activated core can be deleted
     optionsBtn.textContent = s.settingsOpen ? 'Hide options' : 'Options';
-    updateTables(s, c);
+    tables.update(s, c);
     layoutPanels(s);
   }
 
@@ -392,100 +386,10 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     return false;
   }
 
-  function updateTables(s: ViewState, c: Computed): void {
-    // windows for new cores; remove those of deleted cores
-    for (const core of s.cores) {
-      if (windows.has(core.id)) continue;
-      const table = new CoreTable();
-      const win = createWindow(
-        dock,
-        () => deleteCore(core.id),
-        () => store.set({ activeCore: core.id, armed: true }), // a click on a core's table selects it
-      );
-      win.body.append(table.canvas);
-      table.canvas.addEventListener('pointermove', (e) => {
-        const hit = table.hitTest(e.clientX, e.clientY);
-        if (!hit) return void (tip.style.display = 'none');
-        tip.style.display = '';
-        tip.style.left = `${e.clientX + 14}px`;
-        tip.style.top = `${e.clientY + 12}px`;
-        const v = table.valueAt(hit);
-        tip.textContent = `${ens.runNames[hit.run]} · t${hit.time} = ${Number.isNaN(v) ? '—' : v.toFixed(3)}`;
-      });
-      table.canvas.addEventListener('pointerleave', () => (tip.style.display = 'none'));
-      table.canvas.addEventListener('click', (e) => {
-        const hit = table.hitTest(e.clientX, e.clientY);
-        if (hit) store.set({ time: hit.time });
-      });
-      windows.set(core.id, { win, table });
-    }
-    for (const [id, w] of windows)
-      if (!s.cores.some((k) => k.id === id)) {
-        w.win.root.remove();
-        windows.delete(id);
-      }
-
-    const useTF = s.analytical ? s.gapView === 'tf' : s.timeFirst;
-    const route: Route = s.analytical
-      ? useTF
-        ? { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRunTF }
-        : { rho: s.mfRho, sigma: s.mfSigma, oneRun: s.oneRun }
-      : { rho: s.overRuns, sigma: s.overTime, oneRun: s.oneRun };
-    const firstStage = s.analytical ? (useTF ? c.tf?.first : c.mf?.first) : c.first;
-    const finalStage = s.analytical ? (useTF ? c.tf?.final : c.mf?.final) : c.final;
-    const dataMax = Math.max(c.ens.meta.data_max, 1e-6) * s.brightAt;
-    for (const core of s.cores) {
-      const w = windows.get(core.id)!;
-      const colour = CORE_COLOURS[(core.number - 1) % CORE_COLOURS.length];
-      const v = voxelIdx(core.voxel);
-      const table = voxelTable(c.ens, c.slide, c.sel, route, v);
-      w.win.setTitle(`core ${core.number} · voxel (${core.voxel.join(', ')})`, colour);
-      w.win.setActive(core.id === s.activeCore);
-      w.table.draw({
-        ens: c.ens,
-        table,
-        runSelected: s.runSelected,
-        steps: c.sel.steps,
-        time: s.time,
-        timeFirst: useTF,
-        rho: route.rho,
-        sigma: route.sigma,
-        dataMax,
-        stripMax: firstStage?.vMax ?? dataMax,
-        finalMax: finalStage?.vMax ?? dataMax,
-        finalIsTime: !!finalStage?.isTime,
-        deltas: ens.runNames.map((_, e) => deltaOf(s.delta, ens.params, e)),
-        showValues: s.valueLabels === 'always',
-        colour,
-      });
-    }
-  }
-
   function layoutPanels(s: ViewState): void {
     const right = s.settingsOpen ? 344 : 12;
     viewer.setRightInset(s.settingsOpen ? 332 : 0);
     timeline.setWidth(window.innerWidth - right - 24);
-  }
-
-  // the line from the active core's table to its voxel
-  function updateLink(): void {
-    const s = store.get();
-    const core = activeCore(s);
-    const w = core ? windows.get(core.id) : undefined;
-    if (!core || !w || !lastComputed) {
-      link.setAttribute('visibility', 'hidden');
-      return;
-    }
-    const local = EnsembleScene.voxelLocal(core.voxel, dims);
-    const world = local.applyMatrix4(scene.main.pickMesh.matrixWorld);
-    const p = viewer.toScreen(world);
-    const r = w.win.root.getBoundingClientRect();
-    link.setAttribute('x1', String(r.left + r.width / 2));
-    link.setAttribute('y1', String(r.bottom));
-    link.setAttribute('x2', String(p.x));
-    link.setAttribute('y2', String(p.y));
-    link.setAttribute('stroke', CORE_COLOURS[(core.number - 1) % CORE_COLOURS.length]);
-    link.setAttribute('visibility', p.visible ? 'visible' : 'hidden');
   }
 
   // start with one core in the middle, as the Unity viewer's first core
