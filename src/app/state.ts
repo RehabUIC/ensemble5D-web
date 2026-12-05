@@ -86,6 +86,11 @@ export interface ViewState {
   armed: boolean;
   // --- tables
   valueLabels: 'off' | 'always';
+  /** the raw table behind the aligned one: depth (share of the volume's depth), height (rows up) */
+  rawTableDepth: number;
+  rawTableHeight: number;
+  /** how see-through the aligned table is while the raw table stands behind it (0 = solid) */
+  newTableTransparency: number;
   // --- panels
   settingsOpen: boolean;
   settingsTab: 'settings' | 'analysis' | 'data';
@@ -143,7 +148,10 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     cores: [],
     activeCore: null,
     armed: false,
-    valueLabels: 'always',
+    valueLabels: 'off',
+    rawTableDepth: 0.22,
+    rawTableHeight: 18,
+    newTableTransparency: 0,
     settingsOpen: true,
     settingsTab: 'settings',
   };

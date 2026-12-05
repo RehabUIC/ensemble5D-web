@@ -61,12 +61,6 @@ input {
 .labels-layer > * {
   pointer-events: auto;
 }
-.links {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 4;
-}
 
 /* ------------------------------------------------------------------ buttons */
 .btn {
@@ -411,54 +405,88 @@ input {
   font-size: 17px;
 }
 
-/* ------------------------------------------------------------------ core tables (dock) */
-.dock {
-  position: absolute;
-  top: 46px;
-  left: 136px;
-  z-index: 7;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: calc(100% - 300px);
-  overflow-y: auto;
+/* ------------------------------------------------------------------ dock windows (a flat copy of a core's table) */
+.dockwin {
+  position: fixed;
+  z-index: 8;
+  background: rgba(9, 10, 15, 0.97);
+  border: 2px solid var(--wc, var(--accent));
+  padding: 0 6px 6px;
+  box-sizing: border-box;
 }
-.window {
-  background: var(--panel);
-  border: 2px solid var(--edge);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.window.active {
-  border-color: var(--wc, var(--accent));
-}
-.window .bar {
+.dockwin .bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  background: rgba(255, 255, 255, 0.04);
+  height: 30px;
   cursor: move;
 }
-.window .bar .name {
+.dockwin .bar .name {
   font-weight: 800;
+  font-size: 18px;
 }
-.window .bar .grow {
+.dockwin .bar .grow {
   flex: 1;
 }
-.window canvas {
+.dockwin canvas {
   display: block;
 }
-.tip {
-  position: fixed;
-  z-index: 20;
-  background: #0b0c10;
-  border: 1px solid var(--accent);
-  color: var(--text);
-  padding: 4px 8px;
-  border-radius: 5px;
-  font-size: 13px;
-  pointer-events: none;
+/* the corner controls: the core's colour, brighter and bigger under the mouse */
+.dockwin .grip {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--wc, var(--accent));
+  transition: transform 0.08s;
+}
+.dockwin .grip:hover,
+.dockwin .grip.hot {
+  transform: scale(1.35);
+  filter: brightness(1.55);
+}
+.dockwin .g0 {
+  left: -7px;
+  top: -7px;
+  cursor: nwse-resize;
+}
+.dockwin .g1 {
+  right: -7px;
+  top: -7px;
+  cursor: nesw-resize;
+}
+.dockwin .g2 {
+  left: -7px;
+  bottom: -7px;
+  cursor: nesw-resize;
+}
+.dockwin .g3 {
+  right: -7px;
+  bottom: -7px;
+  cursor: nwse-resize;
+}
+
+/* the κ control on the active core's table: < κ = 0.5 > */
+.kappa-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 156px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 2px;
+  background: var(--panel);
+  border: 1.5px solid var(--edge);
+  border-radius: 6px;
+}
+.kappa-card .btn {
+  width: 32px;
+  padding: 0;
+  height: 100%;
+  font-size: 16px;
+}
+.kappa-card .ktext {
+  flex: 1;
+  text-align: center;
+  font-weight: 800;
   white-space: nowrap;
 }
 

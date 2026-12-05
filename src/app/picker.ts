@@ -38,6 +38,12 @@ export interface PickerDeps {
   pressOther: (ray: THREE.Ray, ndc: THREE.Vector2) => boolean;
   /** a core was pressed: for the double click (opens its dock window) */
   onCorePress: (core: Core) => void;
+  /** the tables: a run's row (press / drag / hover) and which core's table is under the ray */
+  rowPress: (ray: THREE.Ray, hitsVolume: boolean) => boolean;
+  rowDrag: (ray: THREE.Ray) => void;
+  rowRelease: () => void;
+  rowHover: (ray: THREE.Ray) => void;
+  tableUnder: (ray: THREE.Ray) => Core | undefined;
   /** the handles changed (redraw the markers) */
   changed: () => void;
 }
@@ -109,7 +115,7 @@ export function createPicker(deps: PickerDeps) {
     cropDrag: -1,
     lineAlpha: 0,
   };
-  let dragging: 'none' | 'voxel' | 'axis' | 'crop' = 'none';
+  let dragging: 'none' | 'voxel' | 'axis' | 'crop' | 'row' = 'none';
   let pickedLocal = new THREE.Vector3();
   let axisStart = { local: new THREE.Vector3(), s: 0 };
   let cropStart = { val: 0, s: 0 };
@@ -214,9 +220,13 @@ export function createPicker(deps: PickerDeps) {
           return;
         }
       }
+      // a run's row on the active core's table: select it, drag = shift it
+      if (deps.rowPress(ray, rayHitsVolume(ray, box, s.crop))) {
+        dragging = 'row';
+        return;
+      }
       const hit = coreUnder(ray);
       const c = active(s);
-      if (!c && !hit) return;
       const onVoxel = !!hit && hit.id === s.activeCore;
       // an arrow of the activated core (its voxel's centre wins over the arrows' roots)
       if (s.armed && !onVoxel) {
@@ -244,6 +254,13 @@ export function createPicker(deps: PickerDeps) {
         deps.onCorePress(hit);
         return;
       }
+      // a click on a core's table selects that core (activated, its arrows show; nothing moves)
+      const onTable = deps.tableUnder(ray);
+      if (onTable) {
+        store.set({ activeCore: onTable.id, armed: true });
+        deps.onCorePress(onTable);
+        return;
+      }
       // elsewhere in the volume: nothing; outside it: deactivate
       if (!rayHitsVolume(ray, box, s.crop) && s.armed) store.set({ armed: false });
     },
@@ -252,6 +269,7 @@ export function createPicker(deps: PickerDeps) {
       if (dragging === 'none') return;
       const ray = worldRay(camera, ndc);
       const s = store.get();
+      if (dragging === 'row') return deps.rowDrag(ray);
       if (dragging === 'crop') {
         const h = st.cropDrag;
         const a = h >> 1;
@@ -293,6 +311,7 @@ export function createPicker(deps: PickerDeps) {
     },
 
     release(): void {
+      if (dragging === 'row') deps.rowRelease();
       if (dragging === 'none') return;
       dragging = 'none';
       st.dragAxis = -1;
@@ -303,6 +322,7 @@ export function createPicker(deps: PickerDeps) {
     hover(ndc: THREE.Vector2): void {
       if (dragging !== 'none') return;
       const ray = worldRay(camera, ndc);
+      deps.rowHover(ray);
       const ch = cropUnder(ray);
       let ah = -1;
       const s = store.get();

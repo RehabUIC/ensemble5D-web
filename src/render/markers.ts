@@ -1,5 +1,6 @@
 // markers.ts — what is drawn inside the big volume besides the data:
-//   cores: the picked voxel's outline, its X / Y / Z lines while it is dragged, and its "core n" label (as in Unity)
+//   cores: the picked voxel's outline and its X / Y / Z lines while it is dragged (as in Unity); the link up to
+//   its table and its "core n" label belong to the table (tableView.ts)
 //   arrows: where each run's blob moves next (Show direction)
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -58,28 +59,6 @@ export function drawCores(parent: THREE.Group, cores: CoreMarkerInput[]): void {
     cube.position.copy(c.at);
     cube.renderOrder = 11;
     g.add(cube);
-    // a line up to the top of the box, and the label there
-    const top = new THREE.Vector3(c.at.x, 0.62, c.at.z);
-    const stem = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([c.at, top]),
-      new THREE.LineBasicMaterial({
-        color: c.colour,
-        transparent: true,
-        opacity: 0.8 * fade,
-        depthTest: false,
-      }),
-    );
-    stem.renderOrder = 11;
-    g.add(stem);
-    const el = document.createElement('div');
-    el.className = 'core-label' + (c.active ? ' active' : '');
-    el.textContent = c.label;
-    el.style.color = c.colour;
-    el.dataset.coreId = String(c.id);
-    const label = new CSS2DObject(el);
-    label.position.copy(top);
-    label.center.set(0.5, 1);
-    g.add(label);
     parent.add(g);
   }
 }
