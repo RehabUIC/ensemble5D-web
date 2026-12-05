@@ -1,5 +1,6 @@
-"""Make the synthetic "lungs" ensemble: 10 runs, one breath each, as a gas-ventilation CT (xenon-enhanced CT,
-a real lung CT technique: the image shows the inhaled gas). Each voxel's value is the gas there, 0 (none) .. 1.
+"""Make the synthetic "lungs" ensemble: 10 runs, one breath each, as a 4D CT of the lungs. A CT voxel holds the tissue
+that is there in space: each piece of lung keeps its own value (tissue, bright vessels, dark airways) and only moves
+as the lungs breathe. A voxel changes over time only when the organ moves into or out of it.
 
 Usage:  python scripts/make_lungs.py
 Writes: public/data/lungs/meta.json and public/data/lungs/ensemble.u8.gz  (values as bytes, 0..255 = 0..1)
@@ -7,18 +8,18 @@ Writes: public/data/lungs/meta.json and public/data/lungs/ensemble.u8.gz  (value
 Anatomy (end-expiration reference, centimetres; x = patient left (+) / right (-), y = up, z = front (+)):
   trachea → carina → two main bronchi → a bronchial tree; two lungs (domed apex, diaphragm dome below, the right
   lung bigger, a cardiac notch in the left); a vessel tree from each hilum (dark lines: blood holds no gas).
-Breathing: the diaphragm moves down and the chest out (the lungs grow), gas enters the airways first, then the
-lungs, then leaves. The lower and back (dependent) lung gets more gas and gets it later.
+Breathing: the diaphragm moves down and the chest out (the lungs grow), then back. The lower and back (dependent)
+lung moves later.
 
 The runs (p = breathing rate, the run parameter): built so every pair of the "TF vs MF combinations" sheet shows
 its effect.
   timing law     peak time falls with p (faster breathers peak earlier)  → mean/max gap, κ̂, the slope over p
   regional lag   the dependent lung lags more in slow breathers           → κ(x) changes across the lung
-  depth          m03 deep, m06 shallow                                   → magnitude disagreement (std over runs)
-  regimes        m07–m09 obstructive (slow, incomplete exhale, trapped gas) → shape, trough, duration above h
+  depth          m03 deep, m06 shallow (the lungs move further / less)   → how far each run reaches (std over runs)
+  regimes        m07–m09 obstructive (larger at rest, slow incomplete exhale) → shape, trough, duration above h
   violators      m05 starts late (breath-hold), m10 hiccups (double peak) → flagged runs, ambiguous timing
-  collapse       m02: a collapsed patch, right lower lobe (no gas, no peak) → per-voxel outliers, no-signal runs
-                 m08: a poorly ventilated patch, left lower lobe
+  collapse       m02: a collapsed patch, right lower lobe (dense, does not move) → per-voxel outliers, no-signal runs
+                 m08: a stiff patch, left lower lobe (barely moves)
   offset         m04: a constant scanner offset                          → runs that differ only by a constant
   noise          CT noise σ = 0.012                                       → the dead band θ, the one-clear-peak test
 """
@@ -185,45 +186,58 @@ def run_timing(p, kind):
     return onset, Ti, Te
 
 
-ref_inside = lung_inside(GX, GY, GZ)
+# ---------------------------------------------------------------- the tissue: what the scanner sees, fixed to the tissue
+# A CT voxel holds what is there in space. Each piece of lung keeps its own value; breathing only moves it.
+#   lung tissue 0.55 with a mottled texture, vessels bright (1.0), bronchi dark inside (air), the trachea a tube
+WALL = 0.85
+tissue_fine = np.where(fine_inside, 0.55 * texture, 0.0)
+tissue_fine = np.maximum(tissue_fine, np.where(fine_inside, vessels, 0.0))  # vessels: dense, bright
+tissue_fine = tissue_fine * (1 - 0.7 * np.where(fine_inside, airways, 0.0))  # bronchi: air inside
+# the trachea and main bronchi outside the lungs: a wall around air
+tube = gaussian_filter(np.where(fine_inside, 0.0, airways), 0.8)
+tissue_fine = np.maximum(tissue_fine, np.where(fine_inside, 0.0, WALL * np.clip(tube * (1 - airways) * 3, 0, 1)))
+tissue_fine = tissue_fine.astype(np.float32)
+
+
+def sample_ref(field, x, y, z):
+    return sample_fine(field, x, y, z)
+
+
+def patch_weight(rx, ry, rz, patch):
+    """1 inside a patch, fading to 0 just outside it (reference coordinates)."""
+    d = np.linalg.norm(np.stack([rx, ry, rz], -1) - patch[0], axis=-1)
+    return np.clip((patch[1] + 1.0 - d) / 1.0, 0, 1)
+
+
 out = np.zeros((len(RUNS), T, Z, Y, X), np.float32)
 for e, (name, p, depth, kind) in enumerate(RUNS):
     onset, Ti, Te = run_timing(p, kind)
+    amp = depth / 0.75  # how far this run's lungs move (deep 1.33, shallow 0.6)
     for t in range(T):
-        v = float(waveform(np.array([t - onset]), Ti, Te, kind)[0])
-        v = min(v, 1.2)
-        # the lungs grow: the reference point of each voxel (apex and spine fixed)
-        sx, sy, sz = 1 + 0.05 * v, 1 + 0.17 * v, 1 + 0.07 * v
+        # the local phase of the breath: the lower and back (dependent) lung moves later, more so in slow breathers
+        dep = np.clip(0.5 - 0.04 * GZ - 0.03 * GY, 0, 1)
+        lag = dep * 2.6 * (1.3 / p) - 0.8
+        w = waveform(t - onset - lag, Ti, Te, kind) * amp
+        # patches: m02's collapsed right lower lobe does not move; m08's left lower patch barely does
+        if kind == "collapse":
+            w = w * (1 - patch_weight(GX, GY, GZ, PATCH_R))
+        if kind == "obstructive_patch":
+            w = w * (1 - 0.7 * patch_weight(GX, GY, GZ, PATCH_L))
+        w = gaussian_filter(w, 1.0)  # tissue moves smoothly
+        # where each voxel's tissue came from (apex and spine fixed; the diaphragm goes down, the chest out)
+        sx, sy, sz = 1 + 0.05 * w, 1 + 0.17 * w, 1 + 0.07 * w
         cx = np.where(GX < 0, LUNGS[0]["c"][0], LUNGS[1]["c"][0])
         rx = cx + (GX - cx) / sx
         ry = APEX - (APEX - GY) / sy
         rz = -9.0 + (GZ + 9.0) / sz
-        inside = lung_inside(rx, ry, rz)
-        # dependent lung (lower, back): more gas, later
-        dep = np.clip(0.5 - 0.04 * rz - 0.03 * ry, 0, 1)
-        lag = dep * 2.6 * (1.3 / p) - 0.8  # the lag grows in slow breathers: κ(x) changes across the lung
-        wl = waveform(t - onset - lag, Ti, Te, kind)
-        gas = depth * (0.6 + 0.4 * dep) * wl
-        base = 0.05 + (0.06 if kind.startswith("obstructive") else 0.0)  # residual gas; hyperinflation
-        lung = np.where(inside, (base + gas) * sample_fine(texture, rx, ry, rz), 0.0)
-        # patches
-        if kind == "collapse":
-            d = np.linalg.norm(np.stack([rx, ry, rz], -1) - PATCH_R[0], axis=-1)
-            lung = np.where(inside & (d < PATCH_R[1]), 0.0, lung)  # collapsed: no gas, no peak
-        if kind == "obstructive_patch":
-            d = np.linalg.norm(np.stack([rx, ry, rz], -1) - PATCH_L[0], axis=-1)
-            lung = np.where(inside & (d < PATCH_L[1]), base + 0.25 * gas, lung)
-        # vessels: blood holds no gas
-        ves = sample_fine(vessels, rx, ry, rz)
-        lung = lung * (1 - 0.85 * ves)
-        # airways: gas arrives first and leaves first; pure gas at the top of a breath
-        wa = float(waveform(np.array([t - onset + 1.2]), Ti, Te, kind)[0])
-        air = sample_fine(airways, rx, ry, rz)
-        lung = np.maximum(lung, air * (0.08 + min(1.0, 1.15 * depth) * wa))
+        vol = sample_ref(tissue_fine, rx, ry, rz)
+        if kind == "collapse":  # collapsed lung is denser (no air in it), and stays so
+            pw = patch_weight(rx, ry, rz, PATCH_R) * (sample_ref(fine_inside.astype(np.float32), rx, ry, rz) > 0.5)
+            vol = np.maximum(vol, 0.95 * pw)
         if kind == "offset":
-            lung = np.where(lung > 0.02, lung + 0.05, lung)  # a constant scanner offset
-        vol = gaussian_filter(lung, 0.55)  # the scanner's blur (partial volume)
-        vol = vol + RNG.normal(0, NOISE, vol.shape) * (vol > 0.015)  # CT noise inside the chest
+            vol = np.where(vol > 0.02, vol + 0.05, vol)  # a constant scanner offset (the same in every scan)
+        vol = gaussian_filter(vol, 0.5)  # the scanner's blur (partial volume)
+        vol = vol + RNG.normal(0, NOISE, vol.shape) * (vol > 0.015)  # CT noise in each scan
         out[e, t] = np.clip(vol, 0, 1)
 
 dst = pathlib.Path("public/data/lungs")
@@ -243,9 +257,10 @@ meta = {
     "voxel_mm": VOX * 10,
     "data_file": "ensemble.u8.gz",
     "dtype": "uint8",
-    "title": "Lungs breathing (synthetic gas CT)",
+    "title": "Lungs breathing (synthetic CT)",
     "description": (
-        "Gas-ventilation CT of one breath per run (synthetic): 0 = no gas, 1 = pure gas. p = breathing rate. "
+        "CT of one breath per run (synthetic): each voxel holds the tissue there; the lungs move, their tissue keeps "
+        "its value. p = breathing rate. "
         "m03 deep, m06 shallow, m07-m09 obstructive (slow, incomplete exhale), m05 starts late, m10 hiccups, "
         "m02 a collapsed patch (right lower lobe), m08 a poorly ventilated patch, m04 a scanner offset."
     ),

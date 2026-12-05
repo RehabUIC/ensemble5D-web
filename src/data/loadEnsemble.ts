@@ -5,7 +5,7 @@ import { makeEnsemble, type Ensemble, type EnsembleMeta } from './ensemble';
 /** Datasets that ship with the site (folders in public/data/). */
 export const DATASETS = [
   { id: 'ball_speed', label: 'Ball speed (synthetic)' },
-  { id: 'lungs', label: 'Lungs breathing (synthetic gas CT)' },
+  { id: 'lungs', label: 'Lungs breathing (synthetic CT)' },
 ];
 
 /** `onProgress` gets 0..1 while the values download. */
