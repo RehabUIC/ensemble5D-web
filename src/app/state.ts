@@ -82,6 +82,8 @@ export interface ViewState {
   // --- cores
   cores: Core[];
   activeCore: number | null;
+  /** the active core is activated (clicked): its arrows show, it can be dragged or deleted */
+  armed: boolean;
   // --- tables
   valueLabels: 'off' | 'always';
   // --- panels
@@ -140,6 +142,7 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     initialRot: { x: 0, y: 0, z: 0 },
     cores: [],
     activeCore: null,
+    armed: false,
     valueLabels: 'always',
     settingsOpen: true,
     settingsTab: 'settings',
