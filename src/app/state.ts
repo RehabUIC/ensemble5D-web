@@ -33,7 +33,7 @@ export interface ViewState {
   overTime: TimeOp;
   /** the order of the two cards: member first (Over Runs, then Over Time) or time first */
   timeFirst: boolean;
-  /** show TF − MF as an extra small volume */
+  /** TF − MF on: the big volume shows the order gap */
   showGap: boolean;
   fracH: number;
   showStats: boolean;
@@ -45,10 +45,14 @@ export interface ViewState {
   mfSigma: TimeOp;
   tfSigma: TimeOp;
   tfRho: RunOp;
+  /** "one run": the run each route's Over Runs card uses (member first / time first) */
   oneRun: number;
+  oneRunTF: number;
   gapView: GapView;
   delta: DeltaSettings;
   deltaNote: string;
+  /** where the current δ came from: the δ card's title (δ = 0 / κ / auto / manual) */
+  deltaSource: 'none' | 'kappa' | 'auto' | 'manual';
   // --- look
   style: VolumeStyle;
   colorBy: ColorBy;
@@ -107,9 +111,11 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     tfSigma: 'max',
     tfRho: 'mean',
     oneRun: 0,
+    oneRunTF: 0,
     gapView: 'gap',
     delta: noDelta(M, ens.params),
     deltaNote: '',
+    deltaSource: 'none',
     style: 'glow',
     colorBy: 'value',
     opacity: 1,

@@ -365,14 +365,16 @@ input {
   margin-top: 4px;
 }
 .card.gapcard {
-  cursor: pointer;
-  font-size: 20px;
-  font-weight: 800;
-  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  min-width: 0;
 }
-.card.gapcard.lit {
-  border-color: var(--accent);
-  color: var(--accent);
+.gapbtn {
+  font-size: 17px;
+  font-weight: 800;
+  padding: 6px 12px;
 }
 .card.route {
   cursor: pointer;
@@ -499,14 +501,31 @@ input {
 
 /* an operation card: its name, the menu, one line saying what it does */
 .card.op {
-  width: 124px;
+  width: 150px;
   min-width: 0;
 }
-.card.op .dd {
-  width: 100%;
-  margin: 2px 0;
+/* a row: the operation's name (left), its dropdown (right) */
+.card.op .oprow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 3px;
+}
+.card.op .oprow .kind {
+  flex: 0 0 46%;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.card.op .oprow .dd {
+  flex: 1;
+  min-width: 0;
+}
+.card.op .oprow input[type='range'] {
+  flex: 1;
+  min-width: 0;
 }
 .card.op .info {
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -534,4 +553,19 @@ input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+/* the analytical view: six cards in one row */
+.card.compact {
+  width: 132px;
+  min-width: 0;
+  max-width: 132px;
+}
+.card.compact .oprow .kind {
+  font-size: 10px;
+  letter-spacing: 0.2px;
+}
+.card.compact .btn.small {
+  padding: 2px 4px;
+  font-size: 11px;
 }

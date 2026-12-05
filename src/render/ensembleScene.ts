@@ -33,6 +33,7 @@ export class EnsembleScene {
   /** the floor grid: on the big volume's root, so it moves with it but does not turn */
   private readonly floor = new THREE.Group();
   private smallSize = 0.24;
+  private readonly glides = new Map<number, { from: number; to: number; t0: number; ms: number }>();
   private turn = new THREE.Quaternion();
 
   constructor(
@@ -61,6 +62,7 @@ export class EnsembleScene {
 
   /** Make n small volumes in a row, `gapAfter` = indexes after which a wider gap goes (between routes). */
   layoutRow(n: number, size: number, gapAfter: number[] = [], spacing = 2.1): Slot[] {
+    this.glides.clear();
     while (this.slots.length < n) {
       const view = new VolumeView(SMALL_COLOUR, this.palette);
       const top = new THREE.Object3D();
@@ -70,25 +72,43 @@ export class EnsembleScene {
     }
     this.smallSize = size;
     const step = size * spacing;
-    const extra = gapAfter.length * size * 0.45;
+    const extra = gapAfter.length * size * 0.6;
     const width = (n - 1) * step + extra;
     // a long row (the analytical view) sits a little right, clear of the run cards
-    let x = -width / 2 + (n > 5 ? size * 0.4 : 0);
+    let x = -width / 2;
     this.slots.forEach((s, k) => {
       s.view.visible = k < n;
       if (k >= n) return;
       s.view.root.position.set(x, ROW_Y, 0);
       s.view.root.scale.setScalar(size);
       s.top.position.set(0, 0.42 + 0.06 / size, 0);
-      x += step + (gapAfter.includes(k) ? size * 0.45 : 0);
+      x += step + (gapAfter.includes(k) ? size * 0.6 : 0);
     });
     this.applyTurn();
     return this.slots.slice(0, n);
   }
 
+  /** Slide slot k from x = `from` to x = `to` (the swap animation); call tick() every frame. */
+  glide(k: number, from: number, to: number, seconds = 0.3): void {
+    this.glides.set(k, { from, to, t0: performance.now(), ms: seconds * 1000 });
+    this.slots[k].view.root.position.x = from;
+  }
+
+  /** Advance the animations (once per frame). */
+  tick(): void {
+    const now = performance.now();
+    for (const [k, g] of this.glides) {
+      const u = Math.min(1, (now - g.t0) / g.ms);
+      const e = u * u * (3 - 2 * u); // smooth step, as Unity's SmoothStep
+      this.slots[k].view.root.position.x = g.from + (g.to - g.from) * e;
+      if (u >= 1) this.glides.delete(k);
+    }
+  }
+
   /** A labelled frame around slots a..b (inclusive); `el` is the label element. */
   setFrames(
     groups: { from: number; to: number; colour: string; el: HTMLElement; onClick?: () => void }[],
+    pad = 1.0,
   ): void {
     this.frames.forEach((f) => {
       this.scene.remove(f.line);
@@ -99,8 +119,8 @@ export class EnsembleScene {
       const a = this.slots[g.from].view.root.position;
       const b = this.slots[g.to].view.root.position;
       const s = this.smallSize;
-      const x0 = a.x - s * 1.0;
-      const x1 = b.x + s * 1.0;
+      const x0 = a.x - s * pad;
+      const x1 = b.x + s * pad;
       const y0 = ROW_Y - s * 0.7;
       const y1 = ROW_Y + s * 1.5;
       const pts = [
