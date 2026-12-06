@@ -1,0 +1,571 @@
+// app.ts — wires the parts together: data → settings (store) → statistics (compute) → 3D view and panels.
+// The only file that knows about all the others. When the settings change, `refresh` runs once per frame.
+import * as THREE from 'three';
+import type { Ensemble } from '../data/ensemble';
+import { EnsembleScene } from '../render/ensembleScene';
+import { drawArrows, drawCores } from '../render/markers';
+import { BentoView } from '../render/bentoView';
+import { worldRay } from '../render/rays';
+import { createViewer } from '../render/viewer';
+import { styleIndex } from '../render/volumeView';
+import { centroid } from '../stats/centroid';
+import { presetOps } from '../stats/questions';
+import { deltaOf, noDelta } from '../stats/slide';
+import { createChainCards, slotKinds, type SlotKind } from '../ui/chainCards';
+import { h } from '../ui/dom';
+import { createRunCards } from '../ui/runCards';
+import { createSettingsPanel } from '../ui/settingsPanel';
+import { createTimeline } from '../ui/timeline';
+import { Computer, questionInputs, type Computed, type Stage } from './compute';
+import { createCoreTables } from './coreTables';
+import { attachInput } from './input';
+import { arrowEnds, cropHandle, createPicker, offsetQuat, visualAxis } from './picker';
+import {
+  CORE_COLOURS,
+  MAX_CORES,
+  RUN_PALETTE,
+  initialState,
+  litRuns,
+  litSteps,
+  questionMode,
+  runColour,
+  type Core,
+  type ViewState,
+} from './state';
+import { createStore } from './store';
+
+// the reset icons (as Unity's reset_position / reset_rotation / reset_scale)
+const svg = (body: string) =>
+  `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const ICON_POSITION = svg(
+  '<path d="M12 2v20M2 12h20"/><path d="M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>',
+);
+const ICON_ROTATION = svg('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v5h-5"/>');
+const ICON_SCALE = svg(
+  '<rect x="3" y="11" width="10" height="10" rx="1"/><path d="M13 3h8v8M21 3l-9 9"/>',
+);
+
+/**
+ * Where the first core starts: the middle of the volume, or, when nothing ever shows there (e.g. between the lungs),
+ * the nearest voxel whose value ever reaches a third of the data's top.
+ */
+function firstVoxelOf(ens: Ensemble): [number, number, number] {
+  const { X, Y, Z, N3, data } = ens;
+  const c: [number, number, number] = [Math.floor(X / 2), Math.floor(Y / 2), Math.floor(Z / 2)];
+  const peak = new Float32Array(N3);
+  for (let k = 0; k < data.length; k += N3)
+    for (let v = 0; v < N3; v++) if (data[k + v] > peak[v]) peak[v] = data[k + v];
+  const want = ens.meta.data_max / 3;
+  if (peak[(c[2] * Y + c[1]) * X + c[0]] >= want) return c;
+  let best = c;
+  let bestD = Infinity;
+  for (let z = 0; z < Z; z++)
+    for (let y = 0; y < Y; y++)
+      for (let x = 0; x < X; x++) {
+        if (peak[(z * Y + y) * X + x] < want) continue;
+        const d = (x - c[0]) ** 2 + (y - c[1]) ** 2 + (z - c[2]) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = [x, y, z];
+        }
+      }
+  return best;
+}
+
+export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): void {
+  const store = createStore<ViewState>(initialState(ens, datasetId));
+  const computer = new Computer(ens);
+
+  // ---- the page
+  const view = h('div', { class: 'view' });
+  const addCoreBtn = h(
+    'button',
+    { class: 'btn', title: 'Add a core: a picked voxel with its run × time table' },
+    '+ core',
+  );
+  const delCoreBtn = h(
+    'button',
+    { class: 'btn', title: 'Delete the activated core (click its voxel first)' },
+    '🗑 core',
+  );
+  const topLeft = h(
+    'div',
+    { class: 'topleft' },
+    h('span', { class: 'title' }, ens.meta.title ?? datasetId),
+    addCoreBtn,
+    delCoreBtn,
+  );
+  const optionsBtn = h('button', { class: 'btn' }, 'Hide options');
+  const iconBtn = (title: string, svg: string, onclick: () => void) => {
+    const b = h('button', { class: 'btn icon', title, onclick });
+    b.innerHTML = svg;
+    return b;
+  };
+  const topRight = h(
+    'div',
+    { class: 'topright' },
+    h('span', { class: 'reset-label' }, 'Reset'),
+    iconBtn('Reset position', ICON_POSITION, () => scene.resetMain()),
+    iconBtn('Reset rotation', ICON_ROTATION, () => store.set({ yaw: 0, pitch: 0 })),
+    iconBtn('Reset scale', ICON_SCALE, () => scene.resetScale()),
+    optionsBtn,
+  );
+  const help = h(
+    'div',
+    { class: 'help' },
+    'Left click: pick · right-drag: turn · wheel: nearer / farther · middle-drag: move',
+  );
+  root.append(view, topLeft, topRight, help);
+  optionsBtn.addEventListener('click', () => store.set((s) => ({ settingsOpen: !s.settingsOpen })));
+
+  const viewer = createViewer(view);
+  const scene = new EnsembleScene(viewer.scene, RUN_PALETTE);
+  const dims: [number, number, number] = [ens.X, ens.Y, ens.Z];
+  scene.fitMain(dims);
+  scene.setFloorGrid(
+    new THREE.Vector3(ens.X, ens.Y, ens.Z).divideScalar(Math.max(ens.X, ens.Y, ens.Z)),
+  );
+
+  const runCards = createRunCards(store, ens.runNames);
+  const timeline = createTimeline(store, ens.T);
+  const actions = {
+    resetTurn: () => store.set({ yaw: 0, pitch: 0 }),
+    fitView: () => scene.resetMain(),
+    // the slides (δ): fitted with the question engine at the active core (Unity's κ̂ fit / δ̂ free / Reset)
+    autoKappa: () => {
+      const s = store.get();
+      const r = computer.questions.autoKappa(questionInputs(s, ens.T, pickVoxel(s)));
+      if (!r) return store.set({ deltaNote: computer.questions.note });
+      store.set({
+        delta: { ...s.delta, kappa: r.kappa, p0: r.p0, extra: new Array(ens.M).fill(0), blend: 1 },
+        deltaSource: 'kappa',
+        deltaNote: computer.questions.note,
+      });
+    },
+    autoDelta: () => {
+      const s = store.get();
+      const extra = computer.questions.autoDelta(questionInputs(s, ens.T, pickVoxel(s)));
+      store.set({
+        delta: { ...s.delta, kappa: 0, blend: 1, extra },
+        deltaSource: 'auto',
+        deltaNote: computer.questions.note,
+      });
+    },
+    resetDelta: () =>
+      store.set({ delta: noDelta(ens.M, ens.params), deltaNote: '', deltaSource: 'none' }),
+    // the Analysis tab
+    showData: () => store.set({ question: -1, analytical: false, bento: false }),
+    askAnalytical: () => {
+      const s = store.get();
+      const fresh = !s.analytical; // fresh: mean over runs, max over time, on both routes
+      store.set({
+        analytical: true,
+        question: -1,
+        bento: false,
+        showStats: true,
+        gapView: 'gap',
+        ...(fresh ? { mfRho: 'mean', tfRho: 'mean', mfSigma: 'max', tfSigma: 'max' } : {}),
+      } as Partial<ViewState>);
+    },
+    askQuestion: (i: number) => {
+      const o = presetOps(i);
+      store.set({
+        question: i,
+        analytical: false,
+        bento: false,
+        showStats: true,
+        qRho: o.rho,
+        qSigma: o.sigma,
+        qMemberFirst: o.memberFirst,
+        qShowGap: o.showGap,
+        gapView: 'gap', // a new question starts on its answer
+        deltaNote: '',
+      });
+      if (o.slides === 'autoDelta') actions.autoDelta();
+      else if (o.slides === 'autoKappa') actions.autoKappa();
+      else if (o.slides === 'reset') actions.resetDelta();
+      if (o.slides === 'autoDelta' || o.slides === 'autoKappa') {
+        // the current step moves to the aligned event
+        const s = store.get();
+        const t = computer.questions.alignedEventTime(questionInputs(s, ens.T, pickVoxel(s)));
+        if (t >= 0) store.set({ time: t });
+      }
+    },
+    showBento: () => store.set({ bento: true, question: -1, analytical: false }),
+  };
+  const panel = createSettingsPanel(store, ens, actions, computer.questions);
+  const chain = createChainCards(
+    store,
+    scene,
+    ens.params,
+    ens.T,
+    ens.runNames,
+    ens.meta.data_max,
+    actions,
+  );
+  root.append(runCards.root, timeline.root, panel.root);
+
+  // ---- cores
+  let nextCoreId = 1;
+  const tables = createCoreTables(store, ens, scene, viewer.toScreen);
+  const bento = new BentoView(RUN_PALETTE);
+  viewer.scene.add(bento.group);
+  let bentoDrag: { x: number; kappa: number } | null = null;
+  const bentoInput = {
+    press(ndc: THREE.Vector2) {
+      const ray = worldRay(viewer.camera, ndc);
+      const e = bento.under(ray);
+      bento.selected = e;
+      bentoDrag = null;
+      const x = bento.xOn(ray);
+      if (e >= 0 && x !== null) bentoDrag = { x, kappa: store.get().delta.kappa };
+      pending = true;
+    },
+    drag(ndc: THREE.Vector2) {
+      const x = bento.xOn(worldRay(viewer.camera, ndc));
+      if (!bentoDrag || x === null || bento.selected < 0) return;
+      // drag right / left: κ up / down in steps of 0.1 (one whole box = 10); every run shears by it
+      const k =
+        bentoDrag.kappa + ((x - bentoDrag.x) * 10) / Math.max(bento.boxWidth(bento.selected), 1e-4);
+      const s = store.get();
+      const d =
+        s.delta.blend < 1e-3 ? { ...s.delta, blend: 1, extra: new Array(ens.M).fill(0) } : s.delta;
+      const kappa = Math.round(k / 0.1) * 0.1;
+      if (Math.abs(kappa - d.kappa) > 1e-6)
+        store.set({ delta: { ...d, kappa }, deltaSource: 'manual' });
+    },
+    hover(ndc: THREE.Vector2) {
+      const e = bento.under(worldRay(viewer.camera, ndc));
+      if (e !== bento.hover) {
+        bento.hover = e;
+        pending = true;
+      }
+    },
+  };
+
+  const activeCore = (s = store.get()): Core | undefined =>
+    s.cores.find((c) => c.id === s.activeCore);
+  const voxelIdx = (v: [number, number, number]) => (v[2] * ens.Y + v[1]) * ens.X + v[0];
+  /** the voxel the questions read: the active core's, or the middle of the volume */
+  const pickVoxel = (s: ViewState): [number, number, number] =>
+    activeCore(s)?.voxel ?? [Math.floor(ens.X / 2), Math.floor(ens.Y / 2), Math.floor(ens.Z / 2)];
+
+  const addCore = (voxel?: [number, number, number]) => {
+    const s = store.get();
+    if (s.cores.length >= MAX_CORES) return;
+    let number = 1;
+    while (s.cores.some((c) => c.number === number)) number++;
+    const core: Core = {
+      id: nextCoreId++,
+      number,
+      voxel: voxel ?? [Math.floor(ens.X / 2), Math.floor(ens.Y / 2), Math.floor(ens.Z / 2)],
+    };
+    store.set({ cores: [...s.cores, core], activeCore: core.id, armed: true });
+  };
+  const deleteCore = (id: number) => {
+    const s = store.get();
+    const cores = s.cores.filter((c) => c.id !== id);
+    store.set({
+      cores,
+      activeCore: s.activeCore === id ? (cores[cores.length - 1]?.id ?? null) : s.activeCore,
+      armed: s.activeCore === id ? false : s.armed, // the newest left becomes active, not activated
+    });
+  };
+  addCoreBtn.addEventListener('click', () => addCore());
+  delCoreBtn.addEventListener('click', () => {
+    const c = activeCore();
+    if (c && store.get().armed) deleteCore(c.id);
+  });
+
+  // ---- mouse on the 3D view
+  let mainStage: Stage | null = null;
+  const picker = createPicker({
+    store,
+    scene,
+    camera: viewer.camera,
+    dims,
+    shown: () => mainStage?.values ?? null,
+    pressOther: (_ray, ndc) => {
+      // a click on a route frame (not on its cards) chooses that route
+      const f = scene.frameAt(ndc, viewer.camera);
+      if (f) f();
+      return !!f;
+    },
+    onCorePress: (core) => tables.doubleClickCheck(core),
+    rowPress: (ray, hitsVolume) => tables.rowPress(ray, hitsVolume),
+    rowDrag: (ray) => tables.rowDragTo(ray),
+    rowRelease: () => tables.rowRelease(),
+    rowHover: (ray) => tables.rowHoverAt(ray),
+    tableUnder: (ray) => tables.tableUnder(ray),
+    changed: () => drawMarkers(store.get()),
+  });
+  attachInput(viewer.canvas, {
+    press: (ndc) => {
+      viewer.scene.updateMatrixWorld();
+      if (store.get().bento) bentoInput.press(ndc);
+      else picker.press(ndc);
+    },
+    drag: (ndc) => (store.get().bento ? bentoInput.drag(ndc) : picker.drag(ndc)),
+    release: () => {
+      bentoDrag = null;
+      picker.release();
+    },
+    hover: (ndc) => (store.get().bento ? bentoInput.hover(ndc) : picker.hover(ndc)),
+    turn: (dYaw, dPitch) =>
+      store.set((s) => ({
+        yaw: ((((s.yaw - dYaw + 180) % 360) + 360) % 360) - 180,
+        pitch: s.turnBothAxes ? Math.max(-89, Math.min(89, s.pitch - dPitch)) : s.pitch,
+      })),
+    move: (dx, dy, dz) => scene.moveMain(dx, dy, dz),
+  });
+
+  // ---- one refresh per frame at most
+  let pending = true;
+  let lastFrame = performance.now();
+  store.subscribe(() => (pending = true));
+  viewer.onFrame.add(() => {
+    scene.tick();
+    const now = performance.now();
+    const dt = (now - lastFrame) / 1000;
+    if (picker.tick(dt)) drawMarkers(store.get());
+    lastFrame = now;
+    if (pending) {
+      pending = false;
+      refresh(store.get());
+    }
+    tables.frame(dt);
+  });
+  viewer.onResize.add(() => layoutPanels(store.get()));
+
+  function stageOf(kind: SlotKind, c: Computed, s: ViewState): Stage | undefined {
+    switch (kind) {
+      case 'original':
+        return c.original;
+      case 'delta':
+        return c.slid;
+      case 'runs':
+        return s.timeFirst ? c.final : c.first;
+      case 'time':
+        return s.timeFirst ? c.first : c.final;
+      case 'mfRuns':
+        return c.mf?.first;
+      case 'mfTime':
+        return c.mf?.final;
+      case 'tfTime':
+        return c.tf?.first;
+      case 'tfRuns':
+        return c.tf?.final;
+    }
+  }
+
+  function mainStageOf(c: Computed, s: ViewState): Stage {
+    // a question (or the Analytical view): its answer replaces the data
+    if (questionMode(s)) return computer.answer(s, pickVoxel(s));
+    // TF − MF on: the big volume shows the order gap (as in Unity)
+    if (s.showStats && s.showGap && c.gap) return c.gap;
+    // the big volume shows the chain's final result; colour by run / time and the trail show the data
+    if (s.showStats && c.final && s.colorBy === 'value' && !s.showTrail) return c.final;
+    return c.original;
+  }
+
+  function refresh(s: ViewState): void {
+    const c = computer.run(s);
+
+    const look = (st: Stage, isMain: boolean) => ({
+      style: styleIndex(s.style),
+      colorBy: isMain && st.keys && s.colorBy !== 'value' ? (s.colorBy === 'run' ? 1 : 2) : 0,
+      opacity: s.opacity,
+      vMin: st.vMin ?? 0,
+      vMax: st.vMax,
+      steps: s.raySteps,
+      shading: s.shading,
+      depthFade: s.depthFade,
+      valueOpaque: s.transparencyByValue ? 0 : 1,
+      level: s.solidLevel * (st.vMax / Math.max(s.brightAt, 1e-6)),
+      keyMin: 0,
+      keyMax: s.colorBy === 'time' ? ens.T - 1 : 0,
+    });
+
+    // the big volume
+    mainStage = mainStageOf(c, s);
+    scene.main.setValues(mainStage.values, ens.X, ens.Y, ens.Z);
+    if (mainStage.keys && s.colorBy !== 'value') scene.main.setKeys(mainStage.keys);
+    scene.main.setLook(look(mainStage, true));
+    scene.main.setCrop(s.crop);
+    scene.cropBox.visible = s.showCropBox;
+    scene.cropBox.scale.set(s.crop.x1 - s.crop.x0, s.crop.y1 - s.crop.y0, s.crop.z1 - s.crop.z0);
+    scene.cropBox.position.set(
+      (s.crop.x0 + s.crop.x1) / 2 - 0.5,
+      (s.crop.y0 + s.crop.y1) / 2 - 0.5,
+      (s.crop.z0 + s.crop.z1) / 2 - 0.5,
+    );
+    scene.setTurn(s.yaw, s.pitch, s.initialRot);
+
+    // the small volumes and their cards
+    chain.update(s);
+    const kinds = slotKinds(s);
+    kinds.forEach((kind, k) => {
+      const st = stageOf(kind, c, s);
+      const slot = scene.slots[k];
+      if (!st) {
+        slot.view.visible = false;
+        return;
+      }
+      slot.view.visible = true;
+      slot.view.setValues(st.values, ens.X, ens.Y, ens.Z);
+      slot.view.setLook(look(st, false));
+    });
+
+    // the Bento box: one volume per run instead of the big volume, its row and the tables
+    const inBento = s.bento;
+    root.classList.toggle('bento', inBento);
+    scene.main.root.visible = !inBento;
+    scene.setChainVisible(!inBento, kinds.length);
+    tables.setVisible(!inBento);
+    bento.group.visible = inBento;
+    if (inBento) updateBento(s, c, look);
+
+    drawMarkers(s);
+    drawArrows(
+      scene.arrows,
+      s.showDirection && s.time < ens.T - 1
+        ? litRuns(s).flatMap((e) => {
+            const a = centroid(c.ens, e, s.time);
+            const b = centroid(c.ens, e, s.time + 1);
+            if (!a || !b) return [];
+            return [
+              {
+                from: EnsembleScene.voxelLocal(a, dims),
+                to: EnsembleScene.voxelLocal(b, dims),
+                colour: runColour(e),
+              },
+            ];
+          })
+        : [],
+    );
+
+    // panels
+    const active = activeCore(s);
+    const dots = active
+      ? ens.runNames.map((_, e) => (hasData(c, e, voxelIdx(active.voxel)) ? 1 : 0))
+      : null;
+    runCards.update(s, dots);
+    timeline.update(s);
+    panel.update(s);
+    addCoreBtn.disabled = s.cores.length >= MAX_CORES;
+    delCoreBtn.disabled = !(active && s.armed); // only an activated core can be deleted
+    optionsBtn.textContent = s.settingsOpen ? 'Hide options' : 'Options';
+    tables.update(s, c);
+    layoutPanels(s);
+  }
+
+  // the cores' markers, the move arrows and the crop handles
+  function drawMarkers(s: ViewState): void {
+    const off = offsetQuat(s.initialRot);
+    const axes = [0, 1, 2].map((a) => visualAxis(a, off).b);
+    const voxelSize = new THREE.Vector3(1 / ens.X, 1 / ens.Y, 1 / ens.Z);
+    drawCores(
+      scene.picks,
+      s.cores.map((core) => ({
+        id: core.id,
+        label: `core ${core.number}`,
+        colour: CORE_COLOURS[(core.number - 1) % CORE_COLOURS.length],
+        at: EnsembleScene.voxelLocal(core.voxel, dims),
+        voxel: voxelSize,
+        active: core.id === s.activeCore,
+        lineAlpha: core.id === s.activeCore ? picker.state.lineAlpha : 0,
+        axes,
+      })),
+    );
+    const act = activeCore(s);
+    scene.handles.setArrows(
+      scene.main.box,
+      act && s.armed
+        ? {
+            ends: arrowEnds(act.voxel, dims, off),
+            hover: picker.state.hoverAxis,
+            drag: picker.state.dragAxis,
+          }
+        : null,
+    );
+    scene.handles.setCrop(
+      scene.main.box,
+      s.showCropBox ? [0, 1, 2, 3, 4, 5].map((h) => cropHandle(h, s.crop)) : null,
+      picker.state.cropDrag >= 0 ? picker.state.cropDrag : picker.state.cropHover,
+    );
+  }
+
+  // one volume per run: run e slid by δ_e over the timeline's steps (with the trail), the strongest value per voxel
+  function updateBento(
+    s: ViewState,
+    c: Computed,
+    look: (st: Stage, isMain: boolean) => Parameters<typeof scene.main.setLook>[0],
+  ): void {
+    const r = viewer.renderer.domElement;
+    const visH =
+      2 * viewer.camera.position.z * Math.tan(THREE.MathUtils.degToRad(viewer.camera.fov / 2));
+    const inset = s.settingsOpen ? 332 : 0;
+    const W = (visH * Math.max(r.clientWidth - inset, 100)) / Math.max(r.clientHeight, 1);
+    const longest = Math.max(ens.X, ens.Y, ens.Z);
+    const box = new THREE.Vector3(ens.X, ens.Y, ens.Z).divideScalar(longest);
+    const m = new THREE.Matrix4().makeRotationFromQuaternion(offsetQuat(s.initialRot)).elements;
+    const tr = (i: number) =>
+      Math.abs(m[i]) * box.x + Math.abs(m[i + 4]) * box.y + Math.abs(m[i + 8]) * box.z;
+    bento.layout(
+      ens.M,
+      W * 0.97,
+      visH,
+      new THREE.Vector3(0, 0, 0),
+      box,
+      scene.main.box.quaternion,
+      new THREE.Vector3(tr(0), tr(1), tr(2)),
+    );
+    // the steps the timeline shows now, and the trail before them (fading)
+    const steps = litSteps(s, ens.T).map((t) => [t, 1]);
+    if (s.showTrail && s.timelineMode !== 'all') {
+      const t0 = steps[0]?.[0] ?? 0;
+      for (let k = 1; k <= s.trailLength && t0 - k >= 0; k++)
+        steps.push([t0 - k, 1 - k / (s.trailLength + 1)]);
+    }
+    const stage: Stage = {
+      values: new Float32Array(0),
+      units: 'data',
+      vMax: Math.max(ens.meta.data_max, 1e-6) * s.brightAt,
+    };
+    for (let e = 0; e < ens.M; e++) {
+      const d = deltaOf(s.delta, ens.params, e);
+      const key = JSON.stringify([steps, d, s.windowOn, s.windowLo, s.windowHi]);
+      bento.setCell(
+        e,
+        key,
+        () => {
+          const out = new Float32Array(c.ens.N3);
+          for (const [t, w] of steps)
+            for (let v = 0; v < c.ens.N3; v++) {
+              const x = c.slide.get(e, t, v) * w;
+              if (x > out[v]) out[v] = x; // slid off the run's window (NaN): nothing there
+            }
+          return out;
+        },
+        [ens.X, ens.Y, ens.Z],
+        look(stage, false),
+        { name: ens.runNames[e], colour: runColour(e), kappa: s.delta.kappa, delta: d },
+      );
+    }
+  }
+
+  function hasData(c: Computed, e: number, v: number): boolean {
+    for (let t = 0; t < c.ens.T; t++)
+      if (c.ens.data[(e * c.ens.T + t) * c.ens.N3 + v] > 0) return true;
+    return false;
+  }
+
+  function layoutPanels(s: ViewState): void {
+    const right = s.settingsOpen ? 344 : 12;
+    viewer.setRightInset(s.settingsOpen ? 332 : 0);
+    timeline.setWidth(window.innerWidth - right - 24);
+  }
+
+  // start with one core in the middle, as the Unity viewer's first core
+  addCore(firstVoxelOf(ens));
+}

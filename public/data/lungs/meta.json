@@ -1,0 +1,39 @@
+{
+  "M": 10,
+  "T": 20,
+  "Z": 44,
+  "Y": 60,
+  "X": 64,
+  "data_min": 0.0,
+  "data_max": 1.0,
+  "noise_sigma": 0.012,
+  "members": [
+    "m01",
+    "m02",
+    "m03",
+    "m04",
+    "m05",
+    "m06",
+    "m07",
+    "m08",
+    "m09",
+    "m10"
+  ],
+  "member_params": [
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    7.0,
+    8.0,
+    9.0,
+    10.0
+  ],
+  "voxel_mm": 5.0,
+  "data_file": "ensemble.u8.gz",
+  "dtype": "uint8",
+  "title": "Lungs, monthly scans (synthetic CT)",
+  "description": "One patient scanned on the 1st of each month (runs m01..m10, p = month); each scan a CT of one breath. The left lung is sick: a tumour in its lower lobe grows, the lung shrinks and moves less, a little more every month. The right lung stays healthy. m03 a deep breath, m06 a shallow one, m05 a held breath (late start), m10 a hiccup."
+}
