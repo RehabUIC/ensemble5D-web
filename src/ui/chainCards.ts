@@ -490,7 +490,7 @@ export function createChainCards(
         scene.setFrames(frames, both ? 0.85 : 1.0);
         // the TF − MF card stands right of the last slot, clear of the frame
         const last = slots[slots.length - 1].view.root.position;
-        gapObj.position.set(last.x + size * 0.95, last.y, 0);
+        gapObj.position.set(last.x + size * (both ? 0.95 : 1.5), last.y, 0);
         // the swap: the two operation volumes (with their cards) glide to their new places (Unity's AnimateSwap)
         if (swapped) {
           const xa = slots[2].view.root.position.x;
