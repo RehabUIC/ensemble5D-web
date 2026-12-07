@@ -288,6 +288,66 @@ input {
   width: 100%;
   accent-color: var(--accent);
 }
+/* Two-knob slider: two range inputs stacked; only their knobs take the mouse. */
+.range2 {
+  position: relative;
+  height: 22px;
+}
+.range2::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 9px;
+  height: 4px;
+  border-radius: 2px;
+  background: #555;
+}
+.range2 .range-fill {
+  position: absolute;
+  top: 9px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.opt .range2 input[type='range'] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: none;
+  pointer-events: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.range2 input[type='range']::-webkit-slider-runnable-track {
+  background: none;
+}
+.range2 input[type='range']::-moz-range-track {
+  background: none;
+}
+.range2 input[type='range']::-webkit-slider-thumb {
+  pointer-events: auto;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  cursor: pointer;
+}
+.range2 input[type='range']::-moz-range-thumb {
+  pointer-events: auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  cursor: pointer;
+}
 .opt.check {
   display: flex;
   gap: 8px;
@@ -306,6 +366,14 @@ input {
 .btnrow .btn {
   flex: 1;
   padding: 4px 4px;
+}
+/* buttons one below the other (the Data tab's data sets) */
+.stacked .btnrow {
+  flex-direction: column;
+}
+.stacked .btnrow .btn {
+  text-align: left;
+  padding: 7px 10px;
 }
 .note {
   color: var(--quiet);
@@ -387,8 +455,13 @@ input {
   cursor: pointer;
 }
 .frame-label.chosen {
-  color: var(--accent);
-  text-decoration: underline;
+  color: #111;
+  background: var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 0 14px rgba(255, 209, 77, 0.7);
+}
+.frame-label.dimmed {
+  color: var(--dim);
 }
 .swap {
   font-size: 18px;
@@ -589,9 +662,19 @@ input {
   min-width: 0;
   max-width: 132px;
 }
+/* the operation cards are a little wider, so the menu shows its whole word */
+.card.op.compact {
+  width: 148px;
+  max-width: 148px;
+}
 .card.compact .oprow .kind {
+  flex: 0 0 auto;
   font-size: 10px;
   letter-spacing: 0.2px;
+}
+/* the menu keeps room for its whole word (mean, max, median, …) */
+.card.compact .oprow .dd {
+  min-width: 70px;
 }
 .card.compact .btn.small {
   padding: 2px 4px;

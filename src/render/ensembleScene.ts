@@ -19,7 +19,7 @@ export interface Slot {
 export class EnsembleScene {
   readonly main = new VolumeView('#ffd23f');
   /** where the big volume is moved to (wheel / middle-drag) */
-  readonly mainOffset = new THREE.Vector3(0, -0.07, 0);
+  readonly mainOffset = new THREE.Vector3(0, -0.04, 0); // high enough that its base clears the route frames
   readonly slots: Slot[] = [];
   readonly picks = new THREE.Group();
   readonly arrows = new THREE.Group();
@@ -134,7 +134,8 @@ export class EnsembleScene {
       const x0 = a.x - s * pad;
       const x1 = b.x + s * pad;
       const y0 = ROW_Y - s * 0.7;
-      const y1 = ROW_Y + s * 1.5;
+      // the top runs just above the cards (which stand on the slots' tops), clear of the big volume
+      const y1 = ROW_Y + s * 0.42 + 0.06 + 0.115;
       const pts = [
         new THREE.Vector3(x0, y0, 0),
         new THREE.Vector3(x1, y0, 0),
@@ -151,6 +152,13 @@ export class EnsembleScene {
       this.scene.add(label);
       this.frames.push({ line, label, rect: { x0, x1, y0, y1 }, onClick: g.onClick });
     }
+  }
+
+  /** Recolour the frames (in setFrames' order), e.g. to light the chosen route. */
+  setFrameColours(colours: string[]): void {
+    this.frames.forEach((f, k) => {
+      if (colours[k]) (f.line.material as THREE.LineBasicMaterial).color.set(colours[k]);
+    });
   }
 
   /** Show or hide the row of small volumes and its frames (the Bento box hides them). */
@@ -240,7 +248,7 @@ export class EnsembleScene {
   }
 
   resetMain(): void {
-    this.mainOffset.set(0, -0.07, 0);
+    this.mainOffset.set(0, -0.04, 0);
     this.main.root.position.copy(this.mainOffset);
   }
 
