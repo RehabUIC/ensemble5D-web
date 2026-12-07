@@ -43,7 +43,7 @@ export function attachInput(canvas: HTMLCanvasElement, on: InputHandlers): () =>
     const dy = e.clientY - lastY;
     lastX = e.clientX;
     lastY = e.clientY;
-    if (button === 2) on.turn(dx * 0.4, dy * 0.4);
+    if (button === 2) on.turn(-dx * 0.4, -dy * 0.4); // inverted: drag right turns the other way
     if (button === 1) on.move(dx * 0.0025, -dy * 0.0025, 0);
     // a drag follows the mouse once it has moved half a pixel (as Unity's 0.25 px²)
     if (button === 0 && Math.hypot(e.clientX - pressX, e.clientY - pressY) > 0.5) on.drag(ndcOf(e));
