@@ -97,7 +97,8 @@ export class VolumeView {
       this.texture = make3D(X, Y, Z, THREE.LinearFilter);
       this.dims = [X, Y, Z];
       const longest = Math.max(X, Y, Z);
-      this.box.scale.set(X / longest, Y / longest, Z / longest);
+      // the data's z axis points away from the viewer, as in Unity (whose camera looks along +z): a mirror in z
+      this.box.scale.set(X / longest, Y / longest, -Z / longest);
       this.material.uniforms.uTexel.value.set(1 / X, 1 / Y, 1 / Z);
       this.material.uniforms.uVolume.value = this.texture;
     }

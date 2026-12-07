@@ -130,7 +130,7 @@ export function createPicker(deps: PickerDeps) {
   const voxelWorld = () => {
     const s = new THREE.Vector3();
     box.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), s);
-    return Math.max(s.x / dims[0], s.y / dims[1], s.z / dims[2]);
+    return Math.max(Math.abs(s.x) / dims[0], Math.abs(s.y) / dims[1], Math.abs(s.z) / dims[2]);
   };
   const active = (s = store.get()) => s.cores.find((c) => c.id === s.activeCore);
   const off = () => offsetQuat(store.get().initialRot);
