@@ -6,6 +6,7 @@ import { makeEnsemble, type Ensemble, type EnsembleMeta } from './ensemble';
 export const DATASETS = [
   { id: 'ball_speed', label: 'Ball speed (synthetic)' },
   { id: 'lungs', label: 'Lungs, monthly scans (synthetic CT)' },
+  { id: 'chest', label: 'Chest, monthly scans (synthetic CT)' },
 ];
 
 /** `onProgress` gets 0..1 while the values download. */

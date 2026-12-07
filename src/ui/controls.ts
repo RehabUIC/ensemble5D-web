@@ -57,6 +57,49 @@ export function sliderOf(
   };
 }
 
+/** One slider with two knobs: the left one sets the minimum, the right one the maximum. */
+export function rangeSlider(
+  get: (s: ViewState) => [number, number],
+  set: (lo: number, hi: number) => void,
+  text: (lo: number, hi: number) => string,
+  min: number,
+  max: number,
+  step: number,
+): Control {
+  const lbl = h('span', { class: 'lbl' });
+  const low = h('input', { type: 'range', min, max, step });
+  const high = h('input', { type: 'range', min, max, step });
+  const fill = h('div', { class: 'range-fill' });
+  const send = (moved: 'low' | 'high') => {
+    let a = Number(low.value);
+    let b = Number(high.value);
+    if (a > b - step) {
+      // the knobs may not cross: push back the one being dragged
+      if (moved === 'low') a = b - step;
+      else b = a + step;
+      low.value = String(a);
+      high.value = String(b);
+    }
+    set(Math.max(min, a), Math.min(max, b));
+  };
+  low.addEventListener('input', () => send('low'));
+  high.addEventListener('input', () => send('high'));
+  return {
+    el: h('div', { class: 'opt' }, lbl, h('div', { class: 'range2' }, fill, low, high)),
+    sync(s) {
+      const [a, b] = get(s);
+      if (document.activeElement !== low) low.value = String(a);
+      if (document.activeElement !== high) high.value = String(b);
+      const span = max - min;
+      fill.style.left = `${((a - min) / span) * 100}%`;
+      fill.style.right = `${100 - ((b - min) / span) * 100}%`;
+      // when the knobs meet at the right end, keep the left one on top so it can still be dragged back
+      low.style.zIndex = a > min + span / 2 ? '2' : '1';
+      lbl.textContent = text(a, b);
+    },
+  };
+}
+
 export function check(store: Store<ViewState>, key: BoolKey, text: string): Control {
   const input = h('input', { type: 'checkbox' });
   input.addEventListener('change', () => store.set({ [key]: input.checked } as Partial<ViewState>));

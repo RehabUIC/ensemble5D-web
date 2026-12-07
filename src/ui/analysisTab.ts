@@ -143,9 +143,8 @@ export function analysisTab(
   let lastKey = '';
   const sync = (s: ViewState) => {
     const asking = questionMode(s);
-    const shownQ = s.analytical ? -1 : s.question;
-    qBtns.forEach((b, i) => b.classList.toggle('lit', i === shownQ));
-    analytical.classList.toggle('lit', s.analytical);
+    qBtns.forEach((b, i) => b.classList.toggle('lit', i === s.question));
+    analytical.classList.toggle('lit', s.analytical && s.question < 0);
     showData.classList.toggle('lit', !asking && !s.bento);
     bento.classList.toggle('lit', s.bento);
     group.style.display = asking ? '' : 'none';
@@ -210,7 +209,8 @@ export function analysisTab(
     custom(h('div', { class: 'stack' }, showData, analytical, bento)),
     section('Example questions'),
     custom(status),
-    custom(h('div', { class: 'stack' }, ...qBtns)),
+    // only the first two example questions are shown; the rest are hidden
+    custom(h('div', { class: 'stack' }, ...qBtns.slice(0, 2))),
     custom(group, sync),
   ];
 }

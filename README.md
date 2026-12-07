@@ -59,6 +59,11 @@ npm run dev
   value. The left lung is sick: a tumour grows in its lower lobe, the lung shrinks and moves less, a little more every
   month; the right lung stays healthy. Visits differ too (a deep breath, a shallow one, a held breath, a hiccup), so
   every pair of over-runs / over-time statistics shows its effect.
+- `chest`: the same patient and breaths, but the whole chest as a CT shows it (skin, fat, muscle, spine, ribs, sternum,
+  shoulder blades, lungs, heart, great vessels, liver, stomach, spleen, the couch), made by `scripts/make_chest.py`.
+  Values are CT numbers, v = (HU + 1000) / 2000: air 0, lung ≈ 0.06–0.10, fat 0.45, muscle 0.52, contrast-filled
+  heart and arteries ≈ 0.60, bone 0.62–0.95. A value window of about 0.02 … 0.2 keeps only the lungs. The left lung
+  shrinks, moves less and its tumour grows; fluid gathers at the bottom of the left chest, more every month.
 
 ### Adding a dataset
 
