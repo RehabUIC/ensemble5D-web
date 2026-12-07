@@ -200,20 +200,23 @@ export function createSettingsPanel(
     'Run parameter p:',
     ...ens.runNames.map((n, e) => `${n}  p = ${ens.params[e]}`),
   ].join('\n');
+  // the data sets: one button per line
+  const datasets = choices(
+    DATASETS.map((d) => ({
+      label: d.label,
+      // the page starts again with that data set (as Unity's Data tab)
+      onClick: () => {
+        const u = new URL(window.location.href);
+        u.searchParams.set('data', d.id);
+        window.location.href = u.toString();
+      },
+      isOn: (s) => s.dataset === d.id,
+    })),
+  );
+  datasets.el.classList.add('stacked');
   const dataTab: Control[] = [
     section('Data sets'),
-    choices(
-      DATASETS.map((d) => ({
-        label: d.label,
-        // the page starts again with that data set (as Unity's Data tab)
-        onClick: () => {
-          const u = new URL(window.location.href);
-          u.searchParams.set('data', d.id);
-          window.location.href = u.toString();
-        },
-        isOn: (s) => s.dataset === d.id,
-      })),
-    ),
+    datasets,
     section('This data set'),
     custom(h('div', { class: 'note' }, info)),
   ];

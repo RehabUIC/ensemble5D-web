@@ -367,6 +367,14 @@ input {
   flex: 1;
   padding: 4px 4px;
 }
+/* buttons one below the other (the Data tab's data sets) */
+.stacked .btnrow {
+  flex-direction: column;
+}
+.stacked .btnrow .btn {
+  text-align: left;
+  padding: 7px 10px;
+}
 .note {
   color: var(--quiet);
   font-weight: 600;
