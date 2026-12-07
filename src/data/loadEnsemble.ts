@@ -7,6 +7,7 @@ export const DATASETS = [
   { id: 'ball_speed', label: 'Ball speed (synthetic)' },
   { id: 'lungs', label: 'Lungs, monthly scans (synthetic CT)' },
   { id: 'chest', label: 'Chest, monthly scans (synthetic CT)' },
+  { id: 'lung119', label: 'Lung 119, real 4D CT' },
 ];
 
 /** `onProgress` gets 0..1 while the values download. */

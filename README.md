@@ -64,6 +64,10 @@ npm run dev
   Values are CT numbers, v = (HU + 1000) / 2000: air 0, lung ≈ 0.06–0.10, fat 0.45, muscle 0.52, contrast-filled
   heart and arteries ≈ 0.60, bone 0.62–0.95. A value window of about 0.02 … 0.2 keeps only the lungs. The left lung
   shrinks, moves less and its tumour grows; fluid gathers at the bottom of the left chest, more every month.
+- `lung119`: a real patient's breathing chest CT, 9 scan dates (runs, p = days since the first) × 10 breathing phases,
+  from the Unity project's `StreamingAssets/lung119`, at half resolution (64 × 34 × 64, 7.8 mm voxels) and stored as
+  bytes. Values: v = (HU + 1000) / 1400 (air 0, lung ≈ 0.02–0.3, soft tissue 0.7–0.78, bone up to 1). The scanner
+  couch falls in the lung range too; crop it away with the Z slider.
 
 ### Adding a dataset
 

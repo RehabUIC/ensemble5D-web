@@ -1,0 +1,39 @@
+{
+  "M": 9,
+  "T": 10,
+  "Z": 64,
+  "Y": 34,
+  "X": 64,
+  "data_file": "ensemble.u8.gz",
+  "dtype": "uint8",
+  "data_min": 0.0,
+  "data_max": 1.0,
+  "noise_sigma": 0.0015,
+  "members": [
+    "Nov 27",
+    "Dec 11",
+    "Dec 13",
+    "Dec 18",
+    "Dec 25",
+    "Jan 2",
+    "Jan 8",
+    "Jan 14",
+    "Jan 18"
+  ],
+  "member_params": [
+    0,
+    14,
+    16,
+    21,
+    28,
+    36,
+    42,
+    48,
+    52
+  ],
+  "hu_offset": -1000,
+  "hu_scale": 1400,
+  "voxel_mm": 7.8125,
+  "title": "Lung 119, real 4D CT",
+  "description": "A real patient's breathing chest CT on 9 dates (runs, p = days since the first scan), 10 breathing phases each (time). Values are CT numbers: v = (HU + 1000) / 1400 \u2014 air 0, lung about 0.02\u20130.3, fat about 0.6\u20130.68, soft tissue 0.7\u20130.78, bone 0.85\u20131. A value window of about 0.02 \u2026 0.3 keeps the lungs. Half the resolution of the original (7.8 mm voxels)."
+}
