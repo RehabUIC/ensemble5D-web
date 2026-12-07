@@ -1,0 +1,39 @@
+{
+  "M": 10,
+  "T": 20,
+  "Z": 50,
+  "Y": 54,
+  "X": 62,
+  "data_min": 0.0,
+  "data_max": 1.0,
+  "noise_sigma": 0.006,
+  "members": [
+    "m01",
+    "m02",
+    "m03",
+    "m04",
+    "m05",
+    "m06",
+    "m07",
+    "m08",
+    "m09",
+    "m10"
+  ],
+  "member_params": [
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    7.0,
+    8.0,
+    9.0,
+    10.0
+  ],
+  "voxel_mm": 6.0,
+  "data_file": "ensemble.u8.gz",
+  "dtype": "uint8",
+  "title": "Chest, monthly scans (synthetic CT)",
+  "description": "The whole chest of the lungs data set's patient, one breath per monthly scan (runs m01..m10, p = month). Values are CT numbers: v = (HU + 1000) / 2000 \u2014 air 0, lung \u2248 0.06\u20130.10, fat 0.45, fluid 0.50, muscle 0.52, liver 0.55, contrast-filled heart and arteries \u2248 0.60, bone 0.62\u20130.95. A value window of about 0.02 \u2026 0.2 keeps only the lungs. The left lung is sick: its tumour grows, it shrinks and moves less, and fluid gathers at the bottom of the left chest, a little more every month."
+}
