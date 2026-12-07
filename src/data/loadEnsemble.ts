@@ -28,29 +28,9 @@ export async function loadEnsemble(
     const lo = meta.data_min;
     const k = (meta.data_max - meta.data_min) / 255;
     for (let i = 0; i < b.length; i++) values[i] = lo + b[i] * k;
-    return makeEnsemble(meta, zForward(meta, values));
+    return makeEnsemble(meta, values);
   }
-  return makeEnsemble(meta, zForward(meta, new Float32Array(buffer)));
-}
-
-/**
- * The data's z axis points forward, away from the viewer, as in Unity (whose camera looks along +z): three.js's
- * camera looks along −z, so each volume's z slices are put in reverse order.
- */
-function zForward(meta: EnsembleMeta, data: Float32Array): Float32Array {
-  const slab = meta.X * meta.Y;
-  const n3 = slab * meta.Z;
-  const tmp = new Float32Array(slab);
-  for (let v = 0; v + n3 <= data.length; v += n3) {
-    for (let z = 0; z < meta.Z >> 1; z++) {
-      const a = v + z * slab;
-      const b = v + (meta.Z - 1 - z) * slab;
-      tmp.set(data.subarray(a, a + slab));
-      data.copyWithin(a, b, b + slab);
-      data.set(tmp, b);
-    }
-  }
-  return data;
+  return makeEnsemble(meta, new Float32Array(buffer));
 }
 
 async function download(url: string, onProgress?: (f: number) => void): Promise<Uint8Array> {

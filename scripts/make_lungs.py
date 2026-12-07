@@ -244,8 +244,7 @@ for e, (name, month, rate, depth, kind) in enumerate(RUNS):
 
 dst = pathlib.Path("public/data/lungs")
 dst.mkdir(parents=True, exist_ok=True)
-# z slices stored back → front: the viewer (as Unity) puts the data's +z away from the camera, so the front faces it
-(dst / "ensemble.u8.gz").write_bytes(gzip.compress(np.round(out[:, :, ::-1] * 255).astype(np.uint8).tobytes(), 9))
+(dst / "ensemble.u8.gz").write_bytes(gzip.compress(np.round(out * 255).astype(np.uint8).tobytes(), 9))
 meta = {
     "M": len(RUNS),
     "T": T,
