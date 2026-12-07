@@ -288,6 +288,66 @@ input {
   width: 100%;
   accent-color: var(--accent);
 }
+/* Two-knob slider: two range inputs stacked; only their knobs take the mouse. */
+.range2 {
+  position: relative;
+  height: 22px;
+}
+.range2::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 9px;
+  height: 4px;
+  border-radius: 2px;
+  background: #555;
+}
+.range2 .range-fill {
+  position: absolute;
+  top: 9px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.opt .range2 input[type='range'] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: none;
+  pointer-events: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.range2 input[type='range']::-webkit-slider-runnable-track {
+  background: none;
+}
+.range2 input[type='range']::-moz-range-track {
+  background: none;
+}
+.range2 input[type='range']::-webkit-slider-thumb {
+  pointer-events: auto;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  cursor: pointer;
+}
+.range2 input[type='range']::-moz-range-thumb {
+  pointer-events: auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #fff;
+  cursor: pointer;
+}
 .opt.check {
   display: flex;
   gap: 8px;

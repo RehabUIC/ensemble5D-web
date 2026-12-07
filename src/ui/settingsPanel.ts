@@ -6,7 +6,7 @@ import type { Ensemble } from '../data/ensemble';
 import { DATASETS } from '../data/loadEnsemble';
 import type { Questions } from '../stats/questions';
 import { analysisTab, type AnalysisActions } from './analysisTab';
-import { check, choices, custom, section, slider, sliderOf, type Control } from './controls';
+import { check, choices, custom, rangeSlider, section, slider, type Control } from './controls';
 import { h } from './dom';
 
 export interface PanelActions extends AnalysisActions {
@@ -44,12 +44,12 @@ export function createSettingsPanel(
   });
   const lo = ens.meta.data_min;
   const hi = ens.meta.data_max;
-  const cropSlider = (k: 'x0' | 'x1' | 'y0' | 'y1' | 'z0' | 'z1', text: string) =>
-    sliderOf(
-      store,
-      (s) => s.crop[k],
-      (v) => store.set((s) => ({ crop: { ...s.crop, [k]: v } })),
-      (v) => `${text} ${pct(v)}`,
+  // CROP: one slider per axis, left knob = from, right knob = to
+  const cropRange = (axis: 'x' | 'y' | 'z', name: string) =>
+    rangeSlider(
+      (s) => [s.crop[`${axis}0`], s.crop[`${axis}1`]],
+      (a, b) => store.set((s) => ({ crop: { ...s.crop, [`${axis}0`]: a, [`${axis}1`]: b } })),
+      (a, b) => `${name} ${pct(a)} – ${pct(b)}`,
       0,
       1,
       0.01,
@@ -140,12 +140,9 @@ export function createSettingsPanel(
 
     section('Crop'),
     check(store, 'showCropBox', 'Show crop box'),
-    cropSlider('x0', 'X from'),
-    cropSlider('x1', 'X to'),
-    cropSlider('y0', 'Y from'),
-    cropSlider('y1', 'Y to'),
-    cropSlider('z0', 'Z from'),
-    cropSlider('z1', 'Z to'),
+    cropRange('x', 'X'),
+    cropRange('y', 'Y'),
+    cropRange('z', 'Z'),
     section('Tables'),
     choices(
       [
@@ -162,31 +159,32 @@ export function createSettingsPanel(
       ],
       'Values on the tables',
     ),
-    section('Raw table'),
-    slider(
-      store,
-      'rawTableDepth',
-      (v) => `Raw table behind: ${pct(v)} of the volume depth`,
-      0,
-      1.5,
-      0.01,
-    ),
-    slider(
-      store,
-      'rawTableHeight',
-      (v) => `Raw table height: ${v.toFixed(2)} rows up (0 = same height)`,
-      0,
-      20,
-      0.1,
-    ),
-    slider(
-      store,
-      'newTableTransparency',
-      (v) => `New table transparency ${pct(v)} (0 = solid)`,
-      0,
-      1,
-      0.01,
-    ),
+    // Raw table section hidden
+    // section('Raw table'),
+    // slider(
+    //   store,
+    //   'rawTableDepth',
+    //   (v) => `Raw table behind: ${pct(v)} of the volume depth`,
+    //   0,
+    //   1.5,
+    //   0.01,
+    // ),
+    // slider(
+    //   store,
+    //   'rawTableHeight',
+    //   (v) => `Raw table height: ${v.toFixed(2)} rows up (0 = same height)`,
+    //   0,
+    //   20,
+    //   0.1,
+    // ),
+    // slider(
+    //   store,
+    //   'newTableTransparency',
+    //   (v) => `New table transparency ${pct(v)} (0 = solid)`,
+    //   0,
+    //   1,
+    //   0.01,
+    // ),
   ];
 
   // ---- analysis tab (analysisTab.ts)
