@@ -210,7 +210,8 @@ export function analysisTab(
     custom(h('div', { class: 'stack' }, showData, analytical, bento)),
     section('Example questions'),
     custom(status),
-    custom(h('div', { class: 'stack' }, ...qBtns)),
+    // only the first two example questions are shown; the rest are hidden
+    custom(h('div', { class: 'stack' }, ...qBtns.slice(0, 2))),
     custom(group, sync),
   ];
 }
