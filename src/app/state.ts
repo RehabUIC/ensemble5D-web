@@ -19,6 +19,12 @@ export interface Core {
 }
 
 export interface ViewState {
+  /** the runs moved (shift + turn) so their bone matches run 1's first frame (Unity's ALIGNMENT) */
+  alignOn: boolean;
+  /** the move of every run, in words */
+  alignReport: string;
+  /** +1 whenever the data itself changes (the alignment): everything derived from it starts again */
+  dataVersion: number;
   // --- data
   dataset: string;
   // --- runs and time
@@ -111,8 +117,11 @@ export interface ViewState {
 
 export function initialState(ens: Ensemble, dataset: string): ViewState {
   const { M, T } = ens;
-  return {
+  const start: ViewState = {
     dataset,
+    alignOn: false,
+    alignReport: 'Not computed yet. Press Compute, or switch the alignment on.',
+    dataVersion: 0,
     runSelected: new Array(M).fill(true),
     timelineMode: 'current',
     time: 0,
@@ -176,6 +185,8 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     settingsOpen: true,
     settingsTab: 'settings',
   };
+  // a data set may open with its own settings (meta.json "view", e.g. lung119: Unity's lung window)
+  return { ...start, ...(ens.meta.view ?? {}) };
 }
 
 /** The selected runs, in order. */

@@ -1,0 +1,51 @@
+{
+  "M": 9,
+  "T": 10,
+  "Z": 76,
+  "Y": 68,
+  "X": 128,
+  "data_file": "ensemble.u8.gz",
+  "dtype": "uint8",
+  "data_min": 0.0,
+  "data_max": 1.0,
+  "noise_sigma": 0.00243,
+  "members": [
+    "Nov 27",
+    "Dec 11",
+    "Dec 13",
+    "Dec 18",
+    "Dec 25",
+    "Jan 2",
+    "Jan 8",
+    "Jan 14",
+    "Jan 18"
+  ],
+  "member_params": [
+    0,
+    14,
+    16,
+    21,
+    28,
+    36,
+    42,
+    48,
+    52
+  ],
+  "hu_offset": -1000,
+  "hu_scale": 1400,
+  "voxel_mm": 3.90625,
+  "title": "Lung 119, real 4D CT",
+  "description": "A real patient's breathing chest CT on 9 dates (runs, p = days since the first scan), 10 breathing phases each (time), at the full resolution of the Unity data (3.9 mm voxels), without the scanner couch. Values are CT numbers: v = (HU + 1000) / 1400 \u2014 air 0, lung about 0.04\u20130.43, fat about 0.6\u20130.68, soft tissue 0.7\u20130.78, bone 0.86\u20131. It opens as in Unity: the lung window (\u2212950 \u2026 \u2212400 HU = 0.036 \u2026 0.43) and the runs aligned on the bone.",
+  "view": {
+    "windowOn": true,
+    "windowLo": 0.0357,
+    "windowHi": 0.4286,
+    "raySteps": 512,
+    "alignOn": true
+  },
+  "align_centre": [
+    63.5,
+    33.5,
+    43.5
+  ]
+}

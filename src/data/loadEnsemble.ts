@@ -7,6 +7,7 @@ export const DATASETS = [
   { id: 'ball_speed', label: 'Ball speed (synthetic)' },
   { id: 'lungs', label: 'Lungs, monthly scans (synthetic CT)' },
   { id: 'chest', label: 'Chest, monthly scans (synthetic CT)' },
+  { id: 'lung119', label: 'Lung 119, real 4D CT' },
 ];
 
 /** `onProgress` gets 0..1 while the values download. */
@@ -27,7 +28,9 @@ export async function loadEnsemble(
     const lo = meta.data_min;
     const k = (meta.data_max - meta.data_min) / 255;
     for (let i = 0; i < b.length; i++) values[i] = lo + b[i] * k;
-    return makeEnsemble(meta, values);
+    const ens = makeEnsemble(meta, values);
+    ens.raw8 = b; // kept: the alignment reads the data as loaded
+    return ens;
   }
   return makeEnsemble(meta, new Float32Array(buffer));
 }

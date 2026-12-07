@@ -33,6 +33,7 @@ import {
   type ViewState,
 } from './state';
 import { createStore } from './store';
+import { createAligner } from './aligner';
 
 // the reset icons (as Unity's reset_position / reset_rotation / reset_scale)
 const svg = (body: string) =>
@@ -75,6 +76,7 @@ function firstVoxelOf(ens: Ensemble): [number, number, number] {
 export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): void {
   const store = createStore<ViewState>(initialState(ens, datasetId));
   const computer = new Computer(ens);
+  const aligner = createAligner(ens, store, computer);
 
   // ---- the page
   const view = h('div', { class: 'view' });
@@ -130,6 +132,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   const timeline = createTimeline(store, ens.T);
   const actions = {
     resetTurn: () => store.set({ yaw: 0, pitch: 0 }),
+    computeAlignment: () => aligner.compute(),
     fitView: () => scene.resetMain(),
     // the slides (δ): fitted with the question engine at the active core (Unity's κ̂ fit / δ̂ free / Reset)
     autoKappa: () => {
@@ -405,27 +408,57 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
 
   function refresh(s: ViewState): void {
     const c = computer.run(s);
+    // with the value window on, the overlays (original, δ, and a route whose two operations are "none") are drawn
+    // from the source values and windowed in the shader, so the cut between voxels is smooth (as in Unity)
+    const noneNone = (rho: string, sigma: string) => rho === 'none' && sigma === 'none';
+    // a route whose two operations are "none" is the overlay itself: drawn as the δ stage (its run / time colours too)
+    const swap = new Map<Stage | undefined, Stage | undefined>();
+    const overlay = c.slidView ?? c.slid;
+    if (c.slidView) {
+      swap.set(c.original, c.originalView);
+      swap.set(c.slid, c.slidView);
+    }
+    if (noneNone(s.overRuns, s.overTime)) {
+      swap.set(c.first, overlay);
+      swap.set(c.final, overlay);
+    }
+    if (c.mf && noneNone(s.mfRho, s.mfSigma)) {
+      swap.set(c.mf.first, overlay);
+      swap.set(c.mf.final, overlay);
+    }
+    if (c.tf && noneNone(s.tfRho, s.tfSigma)) {
+      swap.set(c.tf.first, overlay);
+      swap.set(c.tf.final, overlay);
+    }
+    const shown = (st: Stage): Stage => swap.get(st) ?? st;
 
-    const look = (st: Stage, isMain: boolean) => ({
+    const look = (st: Stage) => ({
       style: styleIndex(s.style),
-      colorBy: isMain && st.keys && s.colorBy !== 'value' ? (s.colorBy === 'run' ? 1 : 2) : 0,
+      // colour by run / time: every volume that holds the data (not a statistic) shows the frames' colours
+      colorBy: st.keys && s.colorBy !== 'value' ? (s.colorBy === 'run' ? 1 : 2) : 0,
       opacity: s.opacity,
-      vMin: st.vMin ?? 0,
-      vMax: st.vMax,
+      // a windowed source stage: the colour runs over the window, brightest at "brightest at" of it
+      vMin: st.win ? st.win[0] : (st.vMin ?? 0),
+      vMax: st.win ? st.win[0] + (st.win[1] - st.win[0]) * s.brightAt : st.vMax,
+      winLo: st.win ? st.win[0] : -1e9,
+      winHi: st.win ? st.win[1] : 1e9,
       steps: s.raySteps,
       shading: s.shading,
       depthFade: s.depthFade,
       valueOpaque: s.transparencyByValue ? 0 : 1,
-      level: s.solidLevel * (st.vMax / Math.max(s.brightAt, 1e-6)),
+      level: st.win
+        ? st.win[0] + (st.win[1] - st.win[0]) * s.solidLevel
+        : s.solidLevel * (st.vMax / Math.max(s.brightAt, 1e-6)),
       keyMin: 0,
       keyMax: s.colorBy === 'time' ? ens.T - 1 : 0,
     });
 
     // the big volume
-    mainStage = mainStageOf(c, s);
-    scene.main.setValues(mainStage.values, ens.X, ens.Y, ens.Z);
-    if (mainStage.keys && s.colorBy !== 'value') scene.main.setKeys(mainStage.keys);
-    scene.main.setLook(look(mainStage, true));
+    mainStage = mainStageOf(c, s); // what picking reads (windowed values)
+    const drawn = shown(mainStage);
+    scene.main.setValues(drawn.values, ens.X, ens.Y, ens.Z);
+    if (drawn.keys && s.colorBy !== 'value') scene.main.setKeys(drawn.keys);
+    scene.main.setLook(look(drawn));
     scene.main.setCrop(s.crop);
     scene.cropBox.visible = s.showCropBox;
     scene.cropBox.scale.set(s.crop.x1 - s.crop.x0, s.crop.y1 - s.crop.y0, s.crop.z1 - s.crop.z0);
@@ -440,7 +473,8 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     chain.update(s);
     const kinds = slotKinds(s);
     kinds.forEach((kind, k) => {
-      const st = stageOf(kind, c, s);
+      const found = stageOf(kind, c, s);
+      const st = found && shown(found);
       const slot = scene.slots[k];
       if (!st) {
         slot.view.visible = false;
@@ -448,7 +482,8 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       }
       slot.view.visible = true;
       slot.view.setValues(st.values, ens.X, ens.Y, ens.Z);
-      slot.view.setLook(look(st, false));
+      if (st.keys && s.colorBy !== 'value') slot.view.setKeys(st.keys);
+      slot.view.setLook(look(st));
     });
 
     // the Bento box: one volume per run instead of the big volume, its row and the tables
@@ -534,7 +569,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   function updateBento(
     s: ViewState,
     c: Computed,
-    look: (st: Stage, isMain: boolean) => Parameters<typeof scene.main.setLook>[0],
+    look: (st: Stage) => Parameters<typeof scene.main.setLook>[0],
   ): void {
     const r = viewer.renderer.domElement;
     const visH =
@@ -569,7 +604,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     };
     for (let e = 0; e < ens.M; e++) {
       const d = deltaOf(s.delta, ens.params, e);
-      const key = JSON.stringify([steps, d, s.windowOn, s.windowLo, s.windowHi]);
+      const key = JSON.stringify([steps, d, s.windowOn, s.windowLo, s.windowHi, s.dataVersion]);
       bento.setCell(
         e,
         key,
@@ -583,7 +618,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
           return out;
         },
         [ens.X, ens.Y, ens.Z],
-        look(stage, false),
+        look(stage),
         { name: ens.runNames[e], colour: runColour(e), kappa: s.delta.kappa, delta: d },
       );
     }

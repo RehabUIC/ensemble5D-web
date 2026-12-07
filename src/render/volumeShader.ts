@@ -48,8 +48,8 @@ vec3 keyColour(float key, vec3 fallback) {
   float u = uKeyMax > uKeyMin ? clamp((key - uKeyMin) / (uKeyMax - uKeyMin), 0.0, 1.0) : 1.0;
   return colormap(u);
 }
-float colLo() { return uWinLo > -1e8 ? uWinLo : uVMin; }
-float colHi() { return uWinHi < 1e8 ? uWinHi : uVMax; }
+float colLo() { return uVMin; }
+float colHi() { return uVMax; }
 float windowed(float v) { return (v < uWinLo || v > uWinHi) ? 0.0 : v; }
 float sampleV(vec3 uvw) { return windowed(texture(uVolume, uvw).r); }
 
