@@ -1,13 +1,21 @@
-// ensembleScene.ts — what is in the 3D view and where: the big volume in the middle, the row of small
-// volumes under it (the step chain), the picked-voxel markers (cores), direction arrows and the crop box.
+// ensembleScene.ts — what is in the 3D view and where, from the top down: the row of small volumes (the step
+// chain) in a compact band under the top bar, the core tables, the big volume in the middle (with the picked-voxel
+// markers, the direction arrows and the crop box) and the slice guides around it: one on each side, one under it.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { CROP_COLOUR, Handles } from './handles';
+import { SliceGuide } from './sliceView';
 import { VolumeView } from './volumeView';
 
 const MAIN_SIZE = 0.85; // longest side of the big volume
-const MAIN_HEIGHT = 0.5; // …and at most this tall, so the core tables above it stay in view
-const ROW_Y = -0.6; // height of the small volumes' row
+const MAIN_HEIGHT = 0.45; // …and at most this tall, so the core tables above it and the slice guide under it fit
+const MAIN_Y = -0.09; // the big volume's centre: its tables stand clear of the row above
+// the row of small volumes, as heights in the view (the camera does not move): the top of its frames, just under
+// the top bar; the space kept for the cards standing on the small volumes; the margins around a small volume
+const ROW_TOP = 0.893;
+const ROW_CARDS = 0.122;
+const ROW_GAP = 0.008;
+const ROW_FOOT = 0.013;
 const SMALL_COLOUR = '#7fb2ff';
 
 export interface Slot {
@@ -19,13 +27,15 @@ export interface Slot {
 export class EnsembleScene {
   readonly main: VolumeView;
   /** where the big volume is moved to (wheel / middle-drag) */
-  readonly mainOffset = new THREE.Vector3(0, -0.04, 0); // high enough that its base clears the route frames
+  readonly mainOffset = new THREE.Vector3(0, MAIN_Y, 0);
   readonly slots: Slot[] = [];
   readonly picks = new THREE.Group();
   readonly arrows = new THREE.Group();
   readonly cropBox: THREE.LineSegments;
   /** the arrows and crop handles (on the root: uniform scale) */
   readonly handles = new Handles();
+  /** the flat cuts through the activated core, beside the big volume (on the root: they do not turn) */
+  readonly slices: SliceGuide;
   /** frames drawn around groups of slots (the MEMBER FIRST / TIME FIRST routes) */
   private readonly frames: {
     line: THREE.LineLoop;
@@ -36,7 +46,7 @@ export class EnsembleScene {
   private readonly mainTop = new THREE.Object3D();
   /** the floor grid: on the big volume's root, so it moves with it but does not turn */
   private readonly floor = new THREE.Group();
-  private smallSize = 0.24;
+  private smallSize = 0.12;
   private mainSize = MAIN_SIZE;
 
   /** Size the big volume for the data's shape: longest side MAIN_SIZE, at most MAIN_HEIGHT tall. */
@@ -65,7 +75,8 @@ export class EnsembleScene {
     this.main.box.add(this.cropBox);
     this.mainTop.position.set(0, 0.62, 0);
     this.main.root.add(this.mainTop);
-    this.main.root.add(this.floor, this.handles.group);
+    this.slices = new SliceGuide(this.main.cutUniforms);
+    this.main.root.add(this.floor, this.handles.group, this.slices.group);
   }
 
   /** The anchor above the big volume (for its caption). */
@@ -73,29 +84,47 @@ export class EnsembleScene {
     return this.mainTop;
   }
 
-  /** Make n small volumes in a row, `gapAfter` = indexes after which a wider gap goes (between routes). */
-  layoutRow(n: number, size: number, gapAfter: number[] = [], spacing = 2.1): Slot[] {
+  /** The height of the small volumes' centres: under their cards, which hang from the row's top. */
+  private get rowY(): number {
+    return ROW_TOP - ROW_CARDS - ROW_GAP - this.smallSize / 2;
+  }
+
+  /** The bottom and the top of the row (of its frames), and the middle between them. */
+  private get rowBottom(): number {
+    return this.rowY - this.smallSize / 2 - ROW_FOOT;
+  }
+  get rowMid(): number {
+    return (ROW_TOP + this.rowBottom) / 2;
+  }
+
+  /**
+   * Make n small volumes in a row, `pitch` apart (their cards are wider than they are); `gapAfter` = indexes after
+   * which a wider gap goes (between routes); `tail` = the width kept right of the row (for the TF − MF card), so
+   * the row and the card together stand in the middle.
+   */
+  layoutRow(n: number, size: number, gapAfter: number[] = [], pitch = 0.34, tail = 0): Slot[] {
     this.glides.clear();
     while (this.slots.length < n) {
       const view = new VolumeView(SMALL_COLOUR, this.palette);
+      // drawn over a core table that reaches up into the row (several cores, the volume turned)
+      view.root.traverse((o) => (o.renderOrder = 6));
       const top = new THREE.Object3D();
       view.root.add(top);
       this.scene.add(view.root);
       this.slots.push({ view, top });
     }
     this.smallSize = size;
-    const step = size * spacing;
-    const extra = gapAfter.length * size * 0.6;
-    const width = (n - 1) * step + extra;
-    // a long row (the analytical view) sits a little right, clear of the run cards
-    let x = -width / 2;
+    const step = pitch;
+    const wider = 0.07;
+    const width = (n - 1) * step + gapAfter.length * wider;
+    let x = -(width + tail) / 2;
     this.slots.forEach((s, k) => {
       s.view.visible = k < n;
       if (k >= n) return;
-      s.view.root.position.set(x, ROW_Y, 0);
+      s.view.root.position.set(x, this.rowY, 0);
       s.view.root.scale.setScalar(size);
-      s.top.position.set(0, 0.42 + 0.06 / size, 0);
-      x += step + (gapAfter.includes(k) ? size * 0.6 : 0);
+      s.top.position.set(0, 0.5 + ROW_GAP / size, 0); // the cards stand here (the slot's own units)
+      x += step + (gapAfter.includes(k) ? wider : 0);
     });
     this.applyTurn();
     return this.slots.slice(0, n);
@@ -118,10 +147,13 @@ export class EnsembleScene {
     }
   }
 
-  /** A labelled frame around slots a..b (inclusive); `el` is the label element. */
+  /**
+   * A labelled frame around slots a..b (inclusive); `el` is the label element, `pad` how far the frame reaches
+   * left and right of the end slots' centres (half a card and a margin).
+   */
   setFrames(
     groups: { from: number; to: number; colour: string; el: HTMLElement; onClick?: () => void }[],
-    pad = 1.0,
+    pad = 0.17,
   ): void {
     this.frames.forEach((f) => {
       this.scene.remove(f.line);
@@ -131,12 +163,11 @@ export class EnsembleScene {
     for (const g of groups) {
       const a = this.slots[g.from].view.root.position;
       const b = this.slots[g.to].view.root.position;
-      const s = this.smallSize;
-      const x0 = a.x - s * pad;
-      const x1 = b.x + s * pad;
-      const y0 = ROW_Y - s * 0.7;
-      // the top runs just above the cards (which stand on the slots' tops), clear of the big volume
-      const y1 = ROW_Y + s * 0.42 + 0.06 + 0.115;
+      const x0 = a.x - pad;
+      const x1 = b.x + pad;
+      // from just under the small volumes to just above the cards standing on them
+      const y0 = this.rowBottom;
+      const y1 = ROW_TOP;
       const pts = [
         new THREE.Vector3(x0, y0, 0),
         new THREE.Vector3(x1, y0, 0),
@@ -249,7 +280,7 @@ export class EnsembleScene {
   }
 
   resetMain(): void {
-    this.mainOffset.set(0, -0.04, 0);
+    this.mainOffset.set(0, MAIN_Y, 0);
     this.main.root.position.copy(this.mainOffset);
   }
 

@@ -41,6 +41,12 @@ export interface VolumeLook {
   keyMax: number;
 }
 
+/** What a flat cut of a volume reads: its values, colour map and range, value window and crop box. */
+export type CutUniforms = Record<
+  'uVolume' | 'uColormap' | 'uVMin' | 'uVMax' | 'uWinLo' | 'uWinHi' | 'uCropLo' | 'uCropHi',
+  THREE.IUniform
+>;
+
 const STYLE_NAMES = ['composite', 'mip', 'iso', 'shells'] as const;
 export const styleIndex = (s: string): number => Math.max(0, STYLE_NAMES.indexOf(s as never));
 
@@ -220,6 +226,24 @@ export class VolumeView {
   }
   get visible(): boolean {
     return this.root.visible;
+  }
+
+  /**
+   * The uniforms a flat cut of this volume needs (sliceView.ts). They are this volume's own objects, not copies:
+   * a material using them follows the volume's values and look by itself.
+   */
+  get cutUniforms(): CutUniforms {
+    const u = this.material.uniforms;
+    return {
+      uVolume: u.uVolume,
+      uColormap: u.uColormap,
+      uVMin: u.uVMin,
+      uVMax: u.uVMax,
+      uWinLo: u.uWinLo,
+      uWinHi: u.uWinHi,
+      uCropLo: u.uCropLo,
+      uCropHi: u.uCropHi,
+    };
   }
 
   /** the mesh, for mouse picking */

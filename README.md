@@ -70,6 +70,22 @@ settings by one ray-marching shader (`src/render/volumeShader.ts`).
   length, so the picture keeps its look when the sampling changes.
 - A data set can open with its own look: any of these settings in its `meta.json` under `"view"`.
 
+### How a core is placed
+
+A core is a picked voxel. Click its voxel in the big volume to activate it; then:
+
+- drag the voxel: it follows the mouse to the brightest point under it;
+- drag an arrow (X red, Y green, Z blue): it moves along that axis;
+- use the **slice guides**: three flat cuts of the volume through the voxel stand around the volume while the core is
+  activated — the sagittal cut on the left (across X, the volume seen from its left), the coronal cut on the right
+  (across Z, seen from the front) and the axial cut under it (across Y, seen from above: what is farther from you is
+  higher). A crosshair marks the voxel on each; press or drag on a cut and the core goes there. The cuts
+  show the values the big volume shows, in its colours, and the faint rectangles inside the volume show where they
+  lie. Settings → Cores switches them off.
+
+The code: `src/render/sliceView.ts` (the panels), `src/render/slicePlanes.ts` (which cut is which, tested),
+`src/app/picker.ts` (the mouse).
+
 ### The data sets
 
 - `ball_speed`: a ball moving through a box; each run a different speed.

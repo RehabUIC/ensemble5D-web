@@ -416,10 +416,12 @@ export function createChainCards(
         updaters = [];
         delete normalCards.runs;
         delete normalCards.time;
-        const size = Math.max(0.2, 0.2 + 0.25 * (s.statSize - 0.2));
+        // a compact row under the top bar: small volumes, their cards (wider than they are) side by side
+        const size = Math.max(0.12, 0.12 + 0.15 * (s.statSize - 0.2));
         const both = kinds.length > 5; // both routes side by side
         const gapAfter = both ? [1, 3] : [1];
-        const slots = scene.layoutRow(kinds.length, size, gapAfter, kinds.length > 5 ? 1.48 : 2.0);
+        const pad = both ? 0.165 : 0.17; // half a card and a margin
+        const slots = scene.layoutRow(kinds.length, size, gapAfter, both ? 0.325 : 0.34, 0.2);
         kinds.forEach((kind, k) => {
           const el = cardFor(kind, preset);
           el.classList.toggle('compact', kinds.length > 5); // six cards in a row: narrower
@@ -487,10 +489,10 @@ export function createChainCards(
                   },
                 ]
               : [];
-        scene.setFrames(frames, both ? 0.85 : 1.0);
-        // the TF − MF card stands right of the last slot, clear of the frame
+        scene.setFrames(frames, pad);
+        // the TF − MF card stands right of the last slot, clear of the frame, at the row's mid height
         const last = slots[slots.length - 1].view.root.position;
-        gapObj.position.set(last.x + size * (both ? 0.95 : 1.5), last.y, 0);
+        gapObj.position.set(last.x + pad + 0.02, scene.rowMid, 0);
         // the swap: the two operation volumes (with their cards) glide to their new places (Unity's AnimateSwap)
         if (swapped) {
           const xa = slots[2].view.root.position.x;

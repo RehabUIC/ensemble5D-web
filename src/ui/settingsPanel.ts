@@ -297,6 +297,12 @@ export function createSettingsPanel(
     cropRange('x', 'X'),
     cropRange('y', 'Y'),
     cropRange('z', 'Z'),
+    section('Cores'),
+    check(
+      store,
+      'sliceGuides',
+      'Slice guides: sagittal, coronal and axial cuts beside the activated core',
+    ),
     section('Tables'),
     choices(
       [

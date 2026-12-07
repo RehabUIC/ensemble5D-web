@@ -141,6 +141,8 @@ export interface ViewState {
   activeCore: number | null;
   /** the active core is activated (clicked): its arrows show, it can be dragged or deleted */
   armed: boolean;
+  /** the slice guides: flat cuts through the activated core's voxel, beside the big volume */
+  sliceGuides: boolean;
   // --- tables
   valueLabels: 'off' | 'always';
   /** the raw table behind the aligned one: depth (share of the volume's depth), height (rows up) */
@@ -294,6 +296,7 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     cores: [],
     activeCore: null,
     armed: false,
+    sliceGuides: true,
     valueLabels: 'off',
     rawTableDepth: 0.22,
     rawTableHeight: 18,

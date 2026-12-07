@@ -6,6 +6,8 @@ import { EnsembleScene } from '../render/ensembleScene';
 import { drawArrows, drawCores } from '../render/markers';
 import { BentoView } from '../render/bentoView';
 import { worldRay } from '../render/rays';
+import type { SliceRoom } from '../render/slicePlanes';
+import { sliceCuts } from '../render/sliceView';
 import { createViewer } from '../render/viewer';
 import { lightDirection } from '../render/transfer';
 import { styleIndex } from '../render/volumeView';
@@ -316,6 +318,9 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     rowRelease: () => tables.rowRelease(),
     rowHover: (ray) => tables.rowHoverAt(ray),
     tableUnder: (ray) => tables.tableUnder(ray),
+    slicePress: (ray) => scene.slices.press(ray),
+    sliceDrag: (ray) => scene.slices.drag(ray),
+    sliceRelease: () => scene.slices.release(),
     changed: () => drawMarkers(store.get()),
   });
   attachInput(viewer.canvas, {
@@ -329,7 +334,14 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       bentoDrag = null;
       picker.release();
     },
-    hover: (ndc) => (store.get().bento ? bentoInput.hover(ndc) : picker.hover(ndc)),
+    hover: (ndc) => {
+      const inBento = store.get().bento;
+      if (inBento) bentoInput.hover(ndc);
+      else picker.hover(ndc);
+      // over a slice guide: a crosshair, as a press there places the core
+      const onSlice = !inBento && scene.slices.under(worldRay(viewer.camera, ndc)) >= 0;
+      viewer.canvas.style.cursor = onSlice ? 'crosshair' : '';
+    },
     turn: (dYaw, dPitch) => {
       turningUntil = performance.now() + TURN_REST_MS;
       store.set((s) => ({
@@ -375,6 +387,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       pending = false;
       refresh(store.get());
     }
+    updateSlices(store.get(), dt);
     tables.frame(dt);
   });
   viewer.onResize.add(() => layoutPanels(store.get()));
@@ -569,9 +582,52 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     layoutPanels(s);
   }
 
+  // ---- the slice guides: three flat cuts through the activated core's voxel, beside the big volume. They show
+  // while the core is activated (it can be moved) and fade in and out.
+  let sliceAlpha = 0;
+  function updateSlices(s: ViewState, dt: number): void {
+    const core = s.armed && s.sliceGuides && !s.bento ? activeCore(s) : undefined;
+    if (core)
+      scene.slices.update(scene.main.box, offsetQuat(s.initialRot), sliceRoom(s), {
+        at: EnsembleScene.voxelLocal(core.voxel, dims),
+        voxel: core.voxel,
+        dims,
+        colour: CORE_COLOURS[(core.number - 1) % CORE_COLOURS.length],
+      });
+    const target = core ? 1 : 0;
+    if (sliceAlpha === target) return;
+    const step = dt / 0.15;
+    sliceAlpha = target ? Math.min(1, sliceAlpha + step) : Math.max(0, sliceAlpha - step);
+    scene.slices.setAlpha(sliceAlpha);
+    drawMarkers(s); // the cuts' outlines inside the volume fade with them
+  }
+
+  /** The free part of the view around the big volume, for the slice guides (its root's units). */
+  function sliceRoom(s: ViewState): SliceRoom {
+    const el = viewer.renderer.domElement;
+    const cam = viewer.camera;
+    const depth = Math.max(cam.position.z - scene.mainOffset.z, 0.1);
+    const perPx =
+      (2 * depth * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) / Math.max(el.clientHeight, 1);
+    // the picture is centred in the view without the settings panel (viewer.setRightInset)
+    const half = (Math.max(el.clientWidth - (s.settingsOpen ? 332 : 0), 100) / 2) * perPx;
+    const { x, y } = scene.mainOffset;
+    const k = scene.main.root.scale.x;
+    // the lowest free point: just above the timeline (86 px from the view's bottom)
+    const bottom = cam.position.y - (el.clientHeight / 2 - 86) * perPx;
+    return {
+      // on the left the run cards stand (136 px with their margins); on the right a small margin
+      left: (half + x - 136 * perPx) / k,
+      right: (half - x - 12 * perPx) / k,
+      down: (y - bottom) / k,
+      label: (19 * perPx) / k,
+    };
+  }
+
   // the cores' markers, the move arrows and the crop handles
   function drawMarkers(s: ViewState): void {
     const off = offsetQuat(s.initialRot);
+    const cuts = sliceCuts(scene.main.box.scale, off);
     const axes = [0, 1, 2].map((a) => visualAxis(a, off).b);
     const voxelSize = new THREE.Vector3(1 / ens.X, 1 / ens.Y, 1 / ens.Z);
     drawCores(
@@ -585,6 +641,8 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         active: core.id === s.activeCore,
         lineAlpha: core.id === s.activeCore ? picker.state.lineAlpha : 0,
         axes,
+        cuts: core.id === s.activeCore ? cuts : undefined,
+        cutAlpha: sliceAlpha,
       })),
     );
     const act = activeCore(s);
@@ -674,7 +732,9 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     const right = s.settingsOpen ? 344 : 12;
     viewer.setRightInset(s.settingsOpen ? 332 : 0);
     timeline.setWidth(window.innerWidth - right - 24);
-    reading.setWidth(window.innerWidth - right - 24);
+    // the Reading card stands in the bottom right corner of the free view, above the timeline
+    reading.root.style.right = `${right}px`;
+    reading.setWidth(Math.min(400, window.innerWidth - right - 160));
   }
 
   // start with one core in the middle, as the Unity viewer's first core

@@ -778,12 +778,13 @@ input {
   font-variant-numeric: tabular-nums;
 }
 
-/* ------------------------------------------------------------------ the Reading card (a banner under the top bar) */
+/* ------------------------------------------------------------------ the Reading card (bottom right, above the timeline) */
 /* what the statistic on the big volume shows, in words; its edge takes the route's colour */
+/* (app.ts sets `right`: clear of the settings panel) */
 .reading {
   position: absolute;
-  top: 50px;
-  left: 12px;
+  bottom: 96px;
+  right: 12px;
   width: fit-content;
   max-height: 34%;
   overflow-y: auto;
@@ -837,4 +838,47 @@ input {
 }
 .bento .reading {
   display: none !important;
+}
+
+/* ------------------------------------------------------------------ slice guides (the cuts beside the big volume) */
+.labels-layer > .slice-label {
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ the row of small volumes: a compact band under the top bar */
+/* its cards stand on the small volumes, a little tighter than a card elsewhere; ensembleScene.ts keeps
+   ROW_CARDS of height for them */
+.labels-layer > .card {
+  padding: 2px 6px 3px;
+  transform: translateY(-1px);
+}
+.labels-layer > .card .title {
+  font-size: 14px;
+  line-height: 1.2;
+}
+.labels-layer > .card .btnrow {
+  margin-top: 2px;
+}
+.labels-layer > .card.op .oprow {
+  margin-bottom: 1px;
+}
+.labels-layer > .card.gapcard {
+  padding: 3px;
+  gap: 3px;
+  transform: none;
+}
+.labels-layer > .card.gapcard .gapbtn {
+  font-size: 13px;
+  padding: 3px 10px;
+}
+.labels-layer > .frame-label {
+  font-size: 12px;
+  letter-spacing: 2px;
+  padding: 0 8px;
 }
