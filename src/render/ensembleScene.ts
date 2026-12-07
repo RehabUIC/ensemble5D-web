@@ -17,7 +17,7 @@ export interface Slot {
 }
 
 export class EnsembleScene {
-  readonly main = new VolumeView('#ffd23f');
+  readonly main: VolumeView;
   /** where the big volume is moved to (wheel / middle-drag) */
   readonly mainOffset = new THREE.Vector3(0, -0.04, 0); // high enough that its base clears the route frames
   readonly slots: Slot[] = [];
@@ -52,6 +52,7 @@ export class EnsembleScene {
     readonly scene: THREE.Scene,
     private readonly palette: string[],
   ) {
+    this.main = new VolumeView('#ffd23f', palette); // the run colours, for colour by run
     scene.add(this.main.root);
     this.main.root.position.copy(this.mainOffset);
     this.main.root.scale.setScalar(this.mainSize);

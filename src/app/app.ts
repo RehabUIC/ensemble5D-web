@@ -411,28 +411,31 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     // with the value window on, the overlays (original, δ, and a route whose two operations are "none") are drawn
     // from the source values and windowed in the shader, so the cut between voxels is smooth (as in Unity)
     const noneNone = (rho: string, sigma: string) => rho === 'none' && sigma === 'none';
+    // a route whose two operations are "none" is the overlay itself: drawn as the δ stage (its run / time colours too)
     const swap = new Map<Stage | undefined, Stage | undefined>();
+    const overlay = c.slidView ?? c.slid;
     if (c.slidView) {
       swap.set(c.original, c.originalView);
       swap.set(c.slid, c.slidView);
-      if (noneNone(s.overRuns, s.overTime)) {
-        swap.set(c.first, c.slidView);
-        swap.set(c.final, c.slidView);
-      }
-      if (c.mf && noneNone(s.mfRho, s.mfSigma)) {
-        swap.set(c.mf.first, c.slidView);
-        swap.set(c.mf.final, c.slidView);
-      }
-      if (c.tf && noneNone(s.tfRho, s.tfSigma)) {
-        swap.set(c.tf.first, c.slidView);
-        swap.set(c.tf.final, c.slidView);
-      }
+    }
+    if (noneNone(s.overRuns, s.overTime)) {
+      swap.set(c.first, overlay);
+      swap.set(c.final, overlay);
+    }
+    if (c.mf && noneNone(s.mfRho, s.mfSigma)) {
+      swap.set(c.mf.first, overlay);
+      swap.set(c.mf.final, overlay);
+    }
+    if (c.tf && noneNone(s.tfRho, s.tfSigma)) {
+      swap.set(c.tf.first, overlay);
+      swap.set(c.tf.final, overlay);
     }
     const shown = (st: Stage): Stage => swap.get(st) ?? st;
 
-    const look = (st: Stage, isMain: boolean) => ({
+    const look = (st: Stage) => ({
       style: styleIndex(s.style),
-      colorBy: isMain && st.keys && s.colorBy !== 'value' ? (s.colorBy === 'run' ? 1 : 2) : 0,
+      // colour by run / time: every volume that holds the data (not a statistic) shows the frames' colours
+      colorBy: st.keys && s.colorBy !== 'value' ? (s.colorBy === 'run' ? 1 : 2) : 0,
       opacity: s.opacity,
       // a windowed source stage: the colour runs over the window, brightest at "brightest at" of it
       vMin: st.win ? st.win[0] : (st.vMin ?? 0),
@@ -455,7 +458,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     const drawn = shown(mainStage);
     scene.main.setValues(drawn.values, ens.X, ens.Y, ens.Z);
     if (drawn.keys && s.colorBy !== 'value') scene.main.setKeys(drawn.keys);
-    scene.main.setLook(look(drawn, true));
+    scene.main.setLook(look(drawn));
     scene.main.setCrop(s.crop);
     scene.cropBox.visible = s.showCropBox;
     scene.cropBox.scale.set(s.crop.x1 - s.crop.x0, s.crop.y1 - s.crop.y0, s.crop.z1 - s.crop.z0);
@@ -479,7 +482,8 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       }
       slot.view.visible = true;
       slot.view.setValues(st.values, ens.X, ens.Y, ens.Z);
-      slot.view.setLook(look(st, false));
+      if (st.keys && s.colorBy !== 'value') slot.view.setKeys(st.keys);
+      slot.view.setLook(look(st));
     });
 
     // the Bento box: one volume per run instead of the big volume, its row and the tables
@@ -565,7 +569,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   function updateBento(
     s: ViewState,
     c: Computed,
-    look: (st: Stage, isMain: boolean) => Parameters<typeof scene.main.setLook>[0],
+    look: (st: Stage) => Parameters<typeof scene.main.setLook>[0],
   ): void {
     const r = viewer.renderer.domElement;
     const visH =
@@ -614,7 +618,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
           return out;
         },
         [ens.X, ens.Y, ens.Z],
-        look(stage, false),
+        look(stage),
         { name: ens.runNames[e], colour: runColour(e), kappa: s.delta.kappa, delta: d },
       );
     }
