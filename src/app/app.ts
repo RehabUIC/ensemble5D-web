@@ -7,12 +7,14 @@ import { drawArrows, drawCores } from '../render/markers';
 import { BentoView } from '../render/bentoView';
 import { worldRay } from '../render/rays';
 import { createViewer } from '../render/viewer';
+import { lightDirection } from '../render/transfer';
 import { styleIndex } from '../render/volumeView';
 import { centroid } from '../stats/centroid';
 import { presetOps, questionView } from '../stats/questions';
 import { deltaOf, noDelta } from '../stats/slide';
 import { createChainCards, slotKinds, type SlotKind } from '../ui/chainCards';
 import { h } from '../ui/dom';
+import { createReadingCard } from '../ui/readingCard';
 import { createRunCards } from '../ui/runCards';
 import { createSettingsPanel } from '../ui/settingsPanel';
 import { createTimeline } from '../ui/timeline';
@@ -130,6 +132,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
 
   const runCards = createRunCards(store, ens.runNames);
   const timeline = createTimeline(store, ens.T);
+  const reading = createReadingCard(ens.runNames, ens.T);
   const actions = {
     resetTurn: () => store.set({ yaw: 0, pitch: 0 }),
     computeAlignment: () => aligner.compute(),
@@ -219,7 +222,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     ens.meta.data_max,
     actions,
   );
-  root.append(runCards.root, timeline.root, panel.root);
+  root.append(runCards.root, timeline.root, reading.root, panel.root);
 
   // ---- cores
   let nextCoreId = 1;
@@ -327,11 +330,13 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       picker.release();
     },
     hover: (ndc) => (store.get().bento ? bentoInput.hover(ndc) : picker.hover(ndc)),
-    turn: (dYaw, dPitch) =>
+    turn: (dYaw, dPitch) => {
+      turningUntil = performance.now() + TURN_REST_MS;
       store.set((s) => ({
         yaw: ((((s.yaw - dYaw + 180) % 360) + 360) % 360) - 180,
         pitch: s.turnBothAxes ? Math.max(-89, Math.min(89, s.pitch - dPitch)) : s.pitch,
-      })),
+      }));
+    },
     move: (dx, dy, dz) => scene.moveMain(dx, dy, dz),
   });
 
@@ -350,6 +355,9 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   });
 
   // ---- one refresh per frame at most
+  // (turningUntil: the volume counts as turning until this time; then one more refresh restores the full sampling)
+  const TURN_REST_MS = 220;
+  let turningUntil = 0;
   let pending = true;
   let lastFrame = performance.now();
   store.subscribe(() => (pending = true));
@@ -359,6 +367,10 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     const dt = (now - lastFrame) / 1000;
     if (picker.tick(dt)) drawMarkers(store.get());
     lastFrame = now;
+    if (turningUntil > 0 && now >= turningUntil) {
+      turningUntil = 0;
+      pending = true;
+    }
     if (pending) {
       pending = false;
       refresh(store.get());
@@ -432,20 +444,37 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     }
     const shown = (st: Stage): Stage => swap.get(st) ?? st;
 
+    // while the volume turns, half the sampling rate keeps the turn smooth; the full rate returns when it rests
+    const turning = s.adaptiveQuality && performance.now() < turningUntil;
+    const light = lightDirection(s.lightAzimuth, s.lightElevation);
     const look = (st: Stage) => ({
       style: styleIndex(s.style),
       // colour by run / time: every volume that holds the data (not a statistic) shows the frames' colours
       colorBy: st.keys && s.colorBy !== 'value' ? (s.colorBy === 'run' ? 1 : 2) : 0,
-      opacity: s.opacity,
-      // a windowed source stage: the colour runs over the window, brightest at "brightest at" of it
+      colormap: s.colormap,
+      colormapReversed: s.colormapReversed,
+      // a windowed source stage: the colour runs over the window, up to the colour range's top
       vMin: st.win ? st.win[0] : (st.vMin ?? 0),
       vMax: st.win ? st.win[0] + (st.win[1] - st.win[0]) * s.brightAt : st.vMax,
       winLo: st.win ? st.win[0] : -1e9,
       winHi: st.win ? st.win[1] : 1e9,
-      steps: s.raySteps,
-      shading: s.shading,
-      depthFade: s.depthFade,
+      opacity: s.opacity,
+      opacityFrom: s.opacityFrom,
+      opacityTo: s.opacityTo,
+      opacityGamma: s.opacityGamma,
       valueOpaque: s.transparencyByValue ? 0 : 1,
+      edge: s.edgeEmphasis,
+      silhouette: s.silhouette,
+      shading: s.shading,
+      ambient: s.ambient,
+      diffuse: s.diffuse,
+      specular: s.specular,
+      shininess: s.shininess,
+      light,
+      depthFade: s.depthFade,
+      rate: s.sampleRate * (turning ? 0.5 : 1),
+      jitter: s.jitter,
+      cubic: s.cubic,
       level: st.win
         ? st.win[0] + (st.win[1] - st.win[0]) * s.solidLevel
         : s.solidLevel * (st.vMax / Math.max(s.brightAt, 1e-6)),
@@ -458,7 +487,17 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     const drawn = shown(mainStage);
     scene.main.setValues(drawn.values, ens.X, ens.Y, ens.Z);
     if (drawn.keys && s.colorBy !== 'value') scene.main.setKeys(drawn.keys);
-    scene.main.setLook(look(drawn));
+    const mainLook = look(drawn);
+    scene.main.setLook(mainLook);
+    // the transfer-function preview shows what the big volume holds
+    panel.setScale({
+      values: drawn.values,
+      vMin: mainLook.vMin,
+      vMax: mainLook.vMax,
+      winLo: mainLook.winLo,
+      winHi: mainLook.winHi,
+      level: mainLook.level,
+    });
     scene.main.setCrop(s.crop);
     scene.cropBox.visible = s.showCropBox;
     scene.cropBox.scale.set(s.crop.x1 - s.crop.x0, s.crop.y1 - s.crop.y0, s.crop.z1 - s.crop.z0);
@@ -521,6 +560,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       : null;
     runCards.update(s, dots);
     timeline.update(s);
+    reading.update(s);
     panel.update(s);
     addCoreBtn.disabled = s.cores.length >= MAX_CORES;
     delCoreBtn.disabled = !(active && s.armed); // only an activated core can be deleted
@@ -634,6 +674,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     const right = s.settingsOpen ? 344 : 12;
     viewer.setRightInset(s.settingsOpen ? 332 : 0);
     timeline.setWidth(window.innerWidth - right - 24);
+    reading.setWidth(window.innerWidth - right - 24);
   }
 
   // start with one core in the middle, as the Unity viewer's first core

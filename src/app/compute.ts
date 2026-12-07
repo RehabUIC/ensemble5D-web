@@ -178,62 +178,68 @@ export class Computer {
     const selKey = [s.windowOn, s.windowLo, s.windowHi, sel];
     const composeKey = [...selKey, s.showTrail, s.trailLength, s.trailEndSize, s.colorBy];
 
-    const original = this.memo('original', composeKey, () =>
-      stageOfComposed(
-        compose(ens, slide, sel, {
-          slid: false,
-          trail: s.showTrail,
-          trailLength: s.trailLength,
-          trailEndSize: s.trailEndSize,
-          colorBy: s.colorBy,
-        }),
-        dataScale,
-      ),
+    // the values are kept apart from their colour scale, so moving the colour range recomputes nothing
+    const originalData = this.memo('originalData', composeKey, () =>
+      compose(ens, slide, sel, {
+        slid: false,
+        trail: s.showTrail,
+        trailLength: s.trailLength,
+        trailEndSize: s.trailEndSize,
+        colorBy: s.colorBy,
+      }),
     );
+    const original = this.memo('original', [composeKey, dataScale], () =>
+      stageOfComposed(originalData, dataScale),
+    );
+    const slidData = slide.identity
+      ? originalData
+      : this.memo('slidData', [...composeKey, s.delta], () =>
+          compose(ens, slide, sel, {
+            slid: true,
+            trail: false,
+            trailLength: 0,
+            trailEndSize: 1,
+            colorBy: s.colorBy,
+          }),
+        );
     const slid = slide.identity
       ? original
-      : this.memo('slid', [...composeKey, s.delta], () =>
-          stageOfComposed(
-            compose(ens, slide, sel, {
-              slid: true,
-              trail: false,
-              trailLength: 0,
-              trailEndSize: 1,
-              colorBy: s.colorBy,
-            }),
-            dataScale,
-          ),
+      : this.memo('slid', [composeKey, s.delta, dataScale], () =>
+          stageOfComposed(slidData, dataScale),
         );
     const out: Computed = { ens, slide, sel, original, slid };
     if (s.windowOn) {
       // the same overlays from the source values: drawn with the window in the shader, smooth between voxels
       const win: [number, number] = [s.windowLo, s.windowHi];
       const rawSlide = this.memo('rawSlide', [s.delta], () => new Slide(this.base, s.delta));
-      const view = (slid: boolean, shownStage: Stage): Stage => ({
-        ...shownStage,
-        values: windowSource(slide, rawSlide, sel, slid, win, this.base.N3),
-        win,
-      });
+      const source = (name: string, slid: boolean, key: unknown) =>
+        this.memo(name, key, () => windowSource(slide, rawSlide, sel, slid, win, this.base.N3));
       if (!s.showTrail) {
-        out.originalView = this.memo('originalView', [...composeKey, win], () =>
-          view(false, original),
-        );
+        out.originalView = {
+          ...original,
+          values: source('originalView', false, [...composeKey, win]),
+          win,
+        };
         out.slidView = slide.identity
           ? out.originalView
-          : this.memo('slidView', [...composeKey, s.delta, win], () => view(true, slid));
+          : { ...slid, values: source('slidView', true, [...composeKey, s.delta, win]), win };
       }
     }
     if (!s.showStats && !questionMode(s)) return out;
 
-    const routeKey = (r: Route) => [...selKey, s.delta, r, s.brightAt];
-    const mfOf = (r: Route) =>
-      this.memo('mf:' + JSON.stringify([r.rho, r.sigma]), routeKey(r), () =>
-        chainStages(memberFirst(ens, slide, sel, r), r, true, dataMax, s.brightAt),
+    // the statistics are kept apart from their colour scales (as the data above)
+    const routeKey = (r: Route) => [...selKey, s.delta, r];
+    const routeOf = (order: 'mf' | 'tf', r: Route) => {
+      const id = order + ':' + JSON.stringify([r.rho, r.sigma]);
+      const result = this.memo(id + ':values', routeKey(r), () =>
+        order === 'mf' ? memberFirst(ens, slide, sel, r) : timeFirst(ens, slide, sel, r),
       );
-    const tfOf = (r: Route) =>
-      this.memo('tf:' + JSON.stringify([r.rho, r.sigma]), routeKey(r), () =>
-        chainStages(timeFirst(ens, slide, sel, r), r, false, dataMax, s.brightAt),
+      return this.memo(id, [routeKey(r), s.brightAt], () =>
+        chainStages(result, r, order === 'mf', dataMax, s.brightAt),
       );
+    };
+    const mfOf = (r: Route) => routeOf('mf', r);
+    const tfOf = (r: Route) => routeOf('tf', r);
 
     if (questionMode(s)) {
       // the Analytical view: each route its own operations; a preset: one pair for both routes
@@ -243,9 +249,11 @@ export class Computer {
       const tfRoute: Route = s.analytical
         ? { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRunTF }
         : { rho: s.qRho, sigma: s.qSigma, oneRun: s.oneRun };
-      out.mf = mfOf(mfRoute);
-      out.tf = tfOf(tfRoute);
-      out.gap = gapStage(out.tf.final, out.mf.final, s.brightAt);
+      const mf = (out.mf = mfOf(mfRoute));
+      const tf = (out.tf = tfOf(tfRoute));
+      out.gap = this.memo('gap', [routeKey(tfRoute), routeKey(mfRoute), s.brightAt], () =>
+        gapStage(tf.final, mf.final, s.brightAt),
+      );
       return out;
     }
     const route: Route = { rho: s.overRuns, sigma: s.overTime, oneRun: s.oneRun };
@@ -256,7 +264,7 @@ export class Computer {
       const other = s.timeFirst ? mfOf(route) : tfOf(route);
       const tf = s.timeFirst ? chosen.final : other.final;
       const mf = s.timeFirst ? other.final : chosen.final;
-      out.gap = gapStage(tf, mf, s.brightAt);
+      out.gap = this.memo('gap', [routeKey(route), s.brightAt], () => gapStage(tf, mf, s.brightAt));
     }
     return out;
   }

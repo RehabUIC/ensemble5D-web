@@ -220,6 +220,8 @@ export function createCoreTables(
       dataMax,
       stripMax: firstStage?.vMax ?? dataMax,
       finalMax: finalStage?.vMax ?? dataMax,
+      colormap: s.colormap,
+      colormapReversed: s.colormapReversed,
       showValues: s.valueLabels === 'always',
       newTableTransparency: s.newTableTransparency,
       colour: colourOf(e.core),

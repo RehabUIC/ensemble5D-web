@@ -746,3 +746,95 @@ input {
 .bento-label.chosen {
   color: #ffed8c;
 }
+
+/* ------------------------------------------------------------------ the look: transfer function */
+/* a row with its label and its field side by side */
+.opt.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.opt.row .lbl {
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+.opt.row .dd {
+  flex: 1;
+  min-width: 0;
+}
+.tf-canvas {
+  display: block;
+  width: 100%;
+  height: 75px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+}
+.tf-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--quiet);
+  font-size: 11.5px;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ the Reading card (a banner under the top bar) */
+/* what the statistic on the big volume shows, in words; its edge takes the route's colour */
+.reading {
+  position: absolute;
+  top: 50px;
+  left: 12px;
+  width: fit-content;
+  max-height: 34%;
+  overflow-y: auto;
+  padding: 5px 12px 7px 10px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-left: 4px solid var(--frame);
+  border-radius: 6px;
+  z-index: 5;
+  font-size: 13px;
+  user-select: text;
+}
+.reading[data-kind='tf'] {
+  border-left-color: var(--tf);
+}
+.reading[data-kind='mf'] {
+  border-left-color: var(--mf);
+}
+.reading .head .route {
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  margin-right: 8px;
+}
+.reading .steps {
+  color: var(--quiet);
+  font-size: 12px;
+}
+.reading .text {
+  font-size: 14px;
+}
+.reading .line {
+  margin-top: 3px;
+  font-weight: 600;
+}
+.reading .line b {
+  margin-right: 6px;
+}
+.reading .line.tf b {
+  color: var(--tf);
+}
+.reading .line.mf b {
+  color: var(--mf);
+}
+.reading .notes {
+  color: var(--quiet);
+  font-weight: 600;
+  font-size: 12px;
+}
+.reading .notes div {
+  margin-top: 3px;
+}
+.bento .reading {
+  display: none !important;
+}

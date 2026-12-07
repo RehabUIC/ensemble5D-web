@@ -51,6 +51,25 @@ npm run dev
 2. `src/app/compute.ts` recomputes only what that change touches (results are cached).
 3. The volumes, cards and core tables redraw from the new results, at most once per frame.
 
+### How a volume is drawn
+
+Settings → Rendering … Quality. Every volume (the big one, the small ones, the Bento box) is drawn with the same
+settings by one ray-marching shader (`src/render/volumeShader.ts`).
+
+| Group             | What it sets                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| Rendering         | The mode: Composite (direct volume rendering), MIP, Isosurface, Shells; three Composite presets  |
+| Transfer function | Value → colour (a colour map and its range) and value → opacity (a ramp, its curve, the density) |
+| Lighting          | Ambient, diffuse, specular, shininess, and where the key light stands                            |
+| Depth cues        | Depth fade, silhouettes                                                                          |
+| Quality           | Samples per voxel, trilinear / tricubic, jitter, half the sampling while turning                 |
+
+- The picture under "Transfer function" shows the values in the big volume (bars), their opacity (line) and their
+  colour (bar below, with the values at its ends). The tables use the same colour map.
+- Sampling is set in samples per voxel, so it means the same for every data set; opacity is corrected for the step
+  length, so the picture keeps its look when the sampling changes.
+- A data set can open with its own look: any of these settings in its `meta.json` under `"view"`.
+
 ### The data sets
 
 - `ball_speed`: a ball moving through a box; each run a different speed.

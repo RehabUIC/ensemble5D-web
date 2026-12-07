@@ -40,7 +40,6 @@
     "windowOn": true,
     "windowLo": 0.0357,
     "windowHi": 0.4286,
-    "raySteps": 512,
     "alignOn": true
   },
   "align_centre": [

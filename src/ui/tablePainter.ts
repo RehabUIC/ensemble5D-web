@@ -10,6 +10,7 @@
 //   Γ +0.57          core 1
 //
 // The canvas covers the whole table (labels included); EnsembleScene puts it on a plane above the volume.
+import { sampleColormap, type ColormapName } from '../render/colormaps';
 import type { RunOp, TimeOp } from '../stats/ops';
 
 export interface TableData {
@@ -40,6 +41,9 @@ export interface TableData {
   dataMax: number;
   stripMax: number;
   finalMax: number;
+  /** the colour map (the same as the volumes') */
+  colormap: ColormapName;
+  colormapReversed: boolean;
   showValues: boolean;
   newTableTransparency: number;
   colour: string;
@@ -135,14 +139,9 @@ export function tableLayout(W: number, WH: number, M: number, T: number): TableL
   };
 }
 
-const PALETTE = { a: [26, 31, 115], b: [26, 166, 166], c: [255, 230, 64] };
-function plotColour(n: number): number[] {
-  n = Math.min(1, Math.max(0, n));
-  const { a, b, c } = PALETTE;
-  return n < 0.5
-    ? a.map((x, i) => x + (b[i] - x) * n * 2)
-    : b.map((x, i) => x + (c[i] - x) * (n * 2 - 1));
-}
+// the colour map of the table being painted: the same one as the volumes (set at the start of each paint)
+let map: { name: ColormapName; reversed: boolean } = { name: 'viridis', reversed: false };
+const plotColour = (n: number): number[] => sampleColormap(map.name, map.reversed, n);
 const smooth = (x: number) => {
   const t = Math.min(1, Math.max(0, x));
   return t * t * (3 - 2 * t);
@@ -188,6 +187,7 @@ export class TablePainter {
   version = 0;
 
   paint(d: TableData): void {
+    map = { name: d.colormap, reversed: d.colormapReversed };
     const L = (this.layout = tableLayout(d.W, d.wallH, d.M, d.T));
     const cw = Math.ceil((L.xMax - L.xMin) * K);
     const chh = Math.ceil((L.yMax - L.yMin) * K);
@@ -489,6 +489,7 @@ export class TablePainter {
 
   /** The raw table (values before the δ slide): the grid alone, a little muted, opaque. */
   paintRaw(d: TableData, out: HTMLCanvasElement): void {
+    map = { name: d.colormap, reversed: d.colormapReversed };
     const W = d.W;
     const WH = d.wallH;
     const { M, T } = d;

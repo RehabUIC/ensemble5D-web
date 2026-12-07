@@ -1,13 +1,29 @@
 // settingsPanel.ts — the panel on the right with three tabs: Settings (the look), Analysis (the data view,
 // the questions and their answers) and Data. Every row is bound to one setting.
+//
+// The look, in the order a volume is drawn: the render mode, the transfer function (value → colour and opacity),
+// the lighting, the depth cues and the sampling quality. Rows that do nothing in the chosen mode are hidden.
 import type { Store } from '../app/store';
-import type { ColorBy, ViewState, VolumeStyle } from '../app/state';
+import { LOOK_PRESETS, type ColorBy, type ViewState, type VolumeStyle } from '../app/state';
+import { COLORMAPS } from '../render/colormaps';
 import type { Ensemble } from '../data/ensemble';
 import { DATASETS } from '../data/loadEnsemble';
 import type { Questions } from '../stats/questions';
 import { analysisTab, type AnalysisActions } from './analysisTab';
-import { check, choices, custom, rangeSlider, section, slider, type Control } from './controls';
+import {
+  check,
+  choices,
+  custom,
+  dropdown,
+  note,
+  rangeSlider,
+  section,
+  slider,
+  when,
+  type Control,
+} from './controls';
 import { h } from './dom';
+import { transferPreview, type ScaleData } from './transferPreview';
 
 export interface PanelActions extends AnalysisActions {
   resetTurn: () => void;
@@ -15,6 +31,15 @@ export interface PanelActions extends AnalysisActions {
   /** finds the move of every run (applies it when the alignment is on) */
   computeAlignment: () => void;
 }
+
+const MODE_NOTES: Record<VolumeStyle, string> = {
+  composite: 'Direct volume rendering: every value adds its colour and opacity along the ray.',
+  mip:
+    'Maximum intensity projection: each pixel shows the largest value along its ray. ' +
+    'Values above the colour range top all look alike: raise it to tell them apart.',
+  iso: 'A lit surface where the value reaches the iso level.',
+  shells: 'Every crossing of the iso level as a see-through shell.',
+};
 
 export function createSettingsPanel(
   store: Store<ViewState>,
@@ -39,6 +64,18 @@ export function createSettingsPanel(
     onClick: () => store.set({ style: v }),
     isOn: (s: ViewState) => s.style === v,
   });
+  // a preset is lit while every setting it changes still has its value
+  const preset = (name: keyof typeof LOOK_PRESETS, label: string) => ({
+    label,
+    onClick: () => store.set(LOOK_PRESETS[name]),
+    isOn: (s: ViewState) =>
+      Object.entries(LOOK_PRESETS[name]).every(([k, v]) => s[k as keyof ViewState] === v),
+  });
+  const composite = (s: ViewState) => s.style === 'composite';
+  const projected = (s: ViewState) => s.style === 'composite' || s.style === 'mip';
+  const surfaces = (s: ViewState) => s.style === 'iso' || s.style === 'shells';
+  const lit = (s: ViewState) => s.style !== 'mip' && (surfaces(s) || s.shading > 0);
+  const preview = transferPreview();
   const colour = (v: ColorBy, label: string) => ({
     label,
     onClick: () => store.set({ colorBy: v }),
@@ -96,24 +133,130 @@ export function createSettingsPanel(
     section('Statistic volumes'),
     check(store, 'showStats', 'Over Runs / Over Time volumes'),
     slider(store, 'statSize', (v) => `Their size ${pct(v)} of the main volume`, 0.2, 1, 0.01),
-    section('Look'),
+    check(store, 'showReading', 'Reading card: what the statistic shows, in words'),
+    // ---- the look
+    section('Rendering'),
     choices(
       [
-        style('glow', 'Glow'),
-        style('enhanced', 'Enhanced'),
-        style('solid', 'Solid'),
-        style('surface', 'Surface'),
+        style('composite', 'Composite'),
+        style('mip', 'MIP'),
+        style('iso', 'Isosurface'),
+        style('shells', 'Shells'),
       ],
-      'Style',
+      'Render mode',
     ),
-    slider(store, 'solidLevel', (v) => `Solid / surface level ${pct(v)} of the max`, 0.05, 1, 0.01),
+    note((s) => MODE_NOTES[s.style]),
+    ...when(
+      composite,
+      choices(
+        [
+          preset('balanced', 'Balanced'),
+          preset('density', 'Density'),
+          preset('boundaries', 'Boundaries'),
+        ],
+        'Preset',
+      ),
+    ),
     choices([colour('value', 'Value'), colour('run', 'Run'), colour('time', 'Time')], 'Colour by'),
-    slider(store, 'shading', (v) => `Shading ${v.toFixed(2)} (Enhanced)`, 0, 1, 0.01),
-    slider(store, 'opacity', (v) => `Opacity ${v.toFixed(2)}`, 0.01, 3, 0.01),
-    check(store, 'transparencyByValue', 'Transparency follows the value'),
-    // slider(store, 'brightAt', (v) => `Brightest at ${pct(v)} of the max`, 0.05, 1, 0.01),
-    // slider(store, 'depthFade', (v) => `Depth fade ${v.toFixed(2)}`, 0, 1, 0.01),
-    slider(store, 'raySteps', (v) => `Ray steps ${v} (lower = faster)`, 16, 1024, 1),
+
+    section('Transfer function'),
+    preview,
+    dropdown(
+      'Colour map',
+      COLORMAPS.map((m) => ({ value: m.id, label: m.label })),
+      (s) => s.colormap,
+      (v) => store.set({ colormap: v }),
+    ),
+    check(store, 'colormapReversed', 'Reverse the colour map'),
+    slider(store, 'brightAt', (v) => `Colour range top ${pct(v)} of the scale`, 0.05, 1, 0.01),
+    ...when(
+      projected,
+      rangeSlider(
+        (s) => [s.opacityFrom, s.opacityTo],
+        (a, b) => store.set({ opacityFrom: a, opacityTo: b }),
+        (a, b) => `Opacity ramp ${pct(a)} – ${pct(b)}`,
+        0,
+        1,
+        0.01,
+      ),
+      ...when(
+        (s) => s.transparencyByValue,
+        slider(store, 'opacityGamma', (v) => `Opacity curve γ ${v.toFixed(2)}`, 0.25, 4, 0.05),
+      ),
+      check(store, 'transparencyByValue', 'Opacity follows the value'),
+    ),
+    ...when(
+      (s) => s.style !== 'iso',
+      slider(store, 'opacity', (v) => `Density ${v.toFixed(2)} (overall opacity)`, 0.01, 3, 0.01),
+    ),
+    ...when(
+      composite,
+      slider(store, 'edgeEmphasis', (v) => `Boundary emphasis ${v.toFixed(2)}`, 0, 1, 0.01),
+    ),
+    ...when(
+      surfaces,
+      slider(store, 'solidLevel', (v) => `Iso level ${pct(v)} of the max`, 0.05, 1, 0.01),
+    ),
+
+    ...when(
+      (s) => s.style !== 'mip',
+      section('Lighting'),
+      ...when(
+        composite,
+        slider(store, 'shading', (v) => `Shading ${v.toFixed(2)} (0 = unlit)`, 0, 1, 0.01),
+      ),
+      ...when(
+        lit,
+        slider(store, 'ambient', (v) => `Ambient ${v.toFixed(2)}`, 0, 1, 0.01),
+        slider(store, 'diffuse', (v) => `Diffuse ${v.toFixed(2)}`, 0, 1, 0.01),
+        slider(store, 'specular', (v) => `Specular ${v.toFixed(2)}`, 0, 1, 0.01),
+        slider(store, 'shininess', (v) => `Shininess ${Math.round(v)}`, 2, 128, 1),
+        slider(store, 'lightAzimuth', (v) => `Light azimuth ${Math.round(v)}°`, -180, 180, 1),
+        slider(store, 'lightElevation', (v) => `Light elevation ${Math.round(v)}°`, -90, 90, 1),
+        choices([
+          {
+            label: 'Key light',
+            onClick: () => store.set({ lightAzimuth: -42, lightElevation: 48 }),
+            isOn: (s) => s.lightAzimuth === -42 && s.lightElevation === 48,
+          },
+          {
+            label: 'Headlight',
+            onClick: () => store.set({ lightAzimuth: 0, lightElevation: 0 }),
+            isOn: (s) => s.lightAzimuth === 0 && s.lightElevation === 0,
+          },
+        ]),
+      ),
+    ),
+
+    section('Depth cues'),
+    slider(store, 'depthFade', (v) => `Depth fade ${v.toFixed(2)} (far = darker)`, 0, 1, 0.01),
+    ...when(
+      (s) => s.style !== 'mip',
+      slider(store, 'silhouette', (v) => `Silhouette ${v.toFixed(2)} (outlines)`, 0, 1, 0.01),
+    ),
+
+    section('Quality'),
+    slider(store, 'sampleRate', (v) => `Sampling ${v.toFixed(1)} samples per voxel`, 0.5, 8, 0.1),
+    ...when(
+      projected,
+      choices(
+        [
+          {
+            label: 'Trilinear',
+            onClick: () => store.set({ cubic: false }),
+            isOn: (s) => !s.cubic,
+          },
+          {
+            label: 'Tricubic',
+            onClick: () => store.set({ cubic: true }),
+            isOn: (s) => s.cubic,
+          },
+        ],
+        'Interpolation',
+      ),
+    ),
+    check(store, 'jitter', 'Jittered sampling (no banding)'),
+    check(store, 'adaptiveQuality', 'Half the sampling while turning'),
     section('Value window'),
     check(store, 'windowOn', 'Value window: values From..To become 0..1, the rest 0'),
     slider(store, 'windowLo', (v) => `Window from ${v.toFixed(3)}`, lo, hi, (hi - lo) / 200),
@@ -245,6 +388,8 @@ export function createSettingsPanel(
   let shown = '';
   return {
     root,
+    /** what the big volume shows: the transfer-function preview draws it */
+    setScale: (d: ScaleData) => preview.setData(d),
     update(s: ViewState) {
       root.classList.toggle('closed', !s.settingsOpen);
       tabBtns.forEach((b, k) => b.classList.toggle('lit', tabNames[k][0] === s.settingsTab));

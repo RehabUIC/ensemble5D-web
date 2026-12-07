@@ -2,7 +2,7 @@
 // Each control knows how to show the current settings (sync) and how to change them (store.set).
 import type { Store } from '../app/store';
 import type { ViewState } from '../app/state';
-import { h } from './dom';
+import { h, select, setSelect } from './dom';
 
 export interface Control {
   el: HTMLElement;
@@ -139,4 +139,30 @@ export function note(text: (s: ViewState) => string): Control {
 /** Any element with its own sync. */
 export function custom(el: HTMLElement, sync: (s: ViewState) => void = () => {}): Control {
   return { el, sync };
+}
+
+/** A dropdown with a label in front. */
+export function dropdown<T extends string>(
+  label: string,
+  options: { value: T; label: string }[],
+  get: (s: ViewState) => T,
+  set: (v: T) => void,
+): Control {
+  const el = select(options, options[0].value, set);
+  return {
+    el: h('label', { class: 'opt row' }, h('span', { class: 'lbl' }, label), el),
+    sync: (s) => setSelect(el, get(s)),
+  };
+}
+
+/** Shows the controls only while `show` is true (e.g. the lighting rows only in a lit render mode). */
+export function when(show: (s: ViewState) => boolean, ...controls: Control[]): Control[] {
+  return controls.map((c) => ({
+    el: c.el,
+    sync(s) {
+      const on = show(s);
+      c.el.style.display = on ? '' : 'none';
+      if (on) c.sync(s);
+    },
+  }));
 }
