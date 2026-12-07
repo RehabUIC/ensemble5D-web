@@ -36,6 +36,24 @@ const MIN_PER_VOXEL_RUNS = 2;
 const REFINE_STEPS = 5;
 
 /** What a preset sets: its operations, order and gap, and what it does to the slides. */
+/**
+ * The questions shown as the Analytical view: the routes' operations and what the big volume shows.
+ * 0: order gap of (mean over runs, max over time) → TF − MF.
+ * 1: std over runs of each run's peak → the time-first route.
+ */
+export function questionView(i: number): {
+  mfRho: RunOp;
+  mfSigma: TimeOp;
+  tfSigma: TimeOp;
+  tfRho: RunOp;
+  gapView: 'gap' | 'tf' | 'mf';
+} | null {
+  if (i === 0)
+    return { mfRho: 'mean', mfSigma: 'max', tfSigma: 'max', tfRho: 'mean', gapView: 'gap' };
+  if (i === 1) return { mfRho: 'std', mfSigma: 'max', tfSigma: 'max', tfRho: 'std', gapView: 'tf' };
+  return null;
+}
+
 export function presetOps(i: number): {
   rho: RunOp;
   sigma: TimeOp;

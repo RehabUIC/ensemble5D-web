@@ -9,7 +9,7 @@ import { worldRay } from '../render/rays';
 import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
 import { centroid } from '../stats/centroid';
-import { presetOps } from '../stats/questions';
+import { presetOps, questionView } from '../stats/questions';
 import { deltaOf, noDelta } from '../stats/slide';
 import { createChainCards, slotKinds, type SlotKind } from '../ui/chainCards';
 import { h } from '../ui/dom';
@@ -168,6 +168,19 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       } as Partial<ViewState>);
     },
     askQuestion: (i: number) => {
+      const view = questionView(i);
+      if (view) {
+        // shown like the Analytical view: both routes' Over Runs / Over Time cards with their dropdowns
+        store.set({
+          ...view,
+          question: i,
+          analytical: true,
+          bento: false,
+          showStats: true,
+          deltaNote: '',
+        } as Partial<ViewState>);
+        return;
+      }
       const o = presetOps(i);
       store.set({
         question: i,
@@ -317,6 +330,20 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         pitch: s.turnBothAxes ? Math.max(-89, Math.min(89, s.pitch - dPitch)) : s.pitch,
       })),
     move: (dx, dy, dz) => scene.moveMain(dx, dy, dz),
+  });
+
+  // a question stays lit only while its operations are on the cards: changing a dropdown ends it
+  store.subscribe(() => {
+    const s = store.get();
+    const view = s.analytical && s.question >= 0 ? questionView(s.question) : null;
+    if (
+      view &&
+      (s.mfRho !== view.mfRho ||
+        s.mfSigma !== view.mfSigma ||
+        s.tfSigma !== view.tfSigma ||
+        s.tfRho !== view.tfRho)
+    )
+      store.set({ question: -1 });
   });
 
   // ---- one refresh per frame at most
