@@ -386,7 +386,15 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   }
 
   function mainStageOf(c: Computed, s: ViewState): Stage {
-    // a question (or the Analytical view): its answer replaces the data
+    // the Analytical view (and the questions shown as it): the same chain as the data view, both routes side by side.
+    // TF / MF show that route's final card exactly; TF − MF shows the gap |TF − MF|, as in the data view.
+    if (s.analytical) {
+      computer.answer(s, pickVoxel(s)); // keeps the Analysis tab's readouts up to date
+      if (s.gapView === 'tf' && c.tf) return c.tf.final;
+      if (s.gapView === 'mf' && c.mf) return c.mf.final;
+      if (c.gap) return c.gap;
+    }
+    // a preset question: its answer replaces the data
     if (questionMode(s)) return computer.answer(s, pickVoxel(s));
     // TF − MF on: the big volume shows the order gap (as in Unity)
     if (s.showStats && s.showGap && c.gap) return c.gap;
