@@ -447,8 +447,13 @@ input {
   cursor: pointer;
 }
 .frame-label.chosen {
-  color: var(--accent);
-  text-decoration: underline;
+  color: #111;
+  background: var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 0 14px rgba(255, 209, 77, 0.7);
+}
+.frame-label.dimmed {
+  color: var(--dim);
 }
 .swap {
   font-size: 18px;
@@ -649,9 +654,19 @@ input {
   min-width: 0;
   max-width: 132px;
 }
+/* the operation cards are a little wider, so the menu shows its whole word */
+.card.op.compact {
+  width: 148px;
+  max-width: 148px;
+}
 .card.compact .oprow .kind {
+  flex: 0 0 auto;
   font-size: 10px;
   letter-spacing: 0.2px;
+}
+/* the menu keeps room for its whole word (mean, max, median, …) */
+.card.compact .oprow .dd {
+  min-width: 70px;
 }
 .card.compact .btn.small {
   padding: 2px 4px;

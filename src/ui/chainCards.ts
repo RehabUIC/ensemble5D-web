@@ -367,10 +367,14 @@ export function createChainCards(
     onClick: () => void,
     chosen: (s: ViewState) => boolean,
     title: string,
+    dimmed: (s: ViewState) => boolean = () => false,
   ): HTMLElement {
     const el = h('div', { class: 'frame-label', title }, text);
     el.addEventListener('click', onClick);
-    updaters.push((s) => el.classList.toggle('chosen', chosen(s)));
+    updaters.push((s) => {
+      el.classList.toggle('chosen', chosen(s));
+      el.classList.toggle('dimmed', dimmed(s));
+    });
     return el;
   }
 
@@ -435,6 +439,7 @@ export function createChainCards(
                   () => store.set({ gapView: 'tf' }),
                   (x) => x.gapView === 'tf',
                   'Show the time-first result in the big volume',
+                  (x) => x.gapView === 'mf',
                 ),
                 onClick: () => store.set({ gapView: 'tf' }),
               },
@@ -447,6 +452,7 @@ export function createChainCards(
                   () => store.set({ gapView: 'mf' }),
                   (x) => x.gapView === 'mf',
                   'Show the member-first result in the big volume',
+                  (x) => x.gapView === 'tf',
                 ),
                 onClick: () => store.set({ gapView: 'mf' }),
               },
@@ -507,6 +513,15 @@ export function createChainCards(
         b.classList.toggle('lit', s.gapView === (['gap', 'tf', 'mf'] as GapView[])[k]);
       });
       updaters.forEach((u) => u(s));
+      // the analytical view: the chosen route's frame is lit yellow, the other dimmed (TF − MF: both in their colours)
+      if (s.analytical) {
+        const lit = '#ffd14d';
+        const dim = '#4a5063';
+        scene.setFrameColours([
+          s.gapView === 'tf' ? lit : s.gapView === 'mf' ? dim : '#ff9f43',
+          s.gapView === 'mf' ? lit : s.gapView === 'tf' ? dim : '#4fb3ff',
+        ]);
+      }
     },
   };
 
