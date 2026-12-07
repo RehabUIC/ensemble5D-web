@@ -65,9 +65,10 @@ npm run dev
   heart and arteries ≈ 0.60, bone 0.62–0.95. A value window of about 0.02 … 0.2 keeps only the lungs. The left lung
   shrinks, moves less and its tumour grows; fluid gathers at the bottom of the left chest, more every month.
 - `lung119`: a real patient's breathing chest CT, 9 scan dates (runs, p = days since the first) × 10 breathing phases,
-  from the Unity project's `StreamingAssets/lung119`, at half resolution (64 × 34 × 64, 7.8 mm voxels) and stored as
-  bytes. Values: v = (HU + 1000) / 1400 (air 0, lung ≈ 0.02–0.3, soft tissue 0.7–0.78, bone up to 1). The scanner
-  couch falls in the lung range too; crop it away with the Z slider.
+  from the Unity project's `StreamingAssets/lung119` at full resolution (128 × 68 × 76, 3.9 mm voxels; the scanner
+  couch cut off), stored as bytes. Values: v = (HU + 1000) / 1400 (air 0, lung ≈ 0.04–0.43, soft tissue 0.7–0.78,
+  bone up to 1). It opens as in Unity: the lung window (−950 … −400 HU) and the runs aligned on the bone
+  (Settings → Alignment, `src/stats/align.ts`, a port of Unity's `EnsembleAlign.cs`).
 
 ### Adding a dataset
 

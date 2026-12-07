@@ -26,6 +26,11 @@ export interface Stage {
   vMin?: number;
   /** for argmax: the steps it spans */
   isTime?: boolean;
+  /**
+   * The value window [From, To] when these are the source values (not windowed): the shader windows each smooth
+   * sample, so the cut between voxels stays smooth (as Unity draws windowed data).
+   */
+  win?: [number, number];
 }
 
 export interface Computed {
@@ -41,6 +46,9 @@ export interface Computed {
   /** analytical view: both routes */
   mf?: { first: Stage; final: Stage };
   tf?: { first: Stage; final: Stage };
+  /** with the value window on: the original / slid overlays from the source values, for drawing (see Stage.win) */
+  originalView?: Stage;
+  slidView?: Stage;
 }
 
 /** Values in 0..1 of the value window (outside it: 0), as the Unity viewer's window-as-data. */
@@ -93,6 +101,13 @@ export class Computer {
   private pickKey = '';
   constructor(private readonly base: Ensemble) {
     this.questions = new Questions(base);
+  }
+
+  /** The data itself changed (the alignment): forget everything computed from it. */
+  reset(): void {
+    this.cache.clear();
+    this.answerKey = ''; // the question engine reads the same (changed) array: it recomputes on its next use
+    this.pickKey = '';
   }
 
   /**
@@ -190,6 +205,24 @@ export class Computer {
           ),
         );
     const out: Computed = { ens, slide, sel, original, slid };
+    if (s.windowOn) {
+      // the same overlays from the source values: drawn with the window in the shader, smooth between voxels
+      const win: [number, number] = [s.windowLo, s.windowHi];
+      const rawSlide = this.memo('rawSlide', [s.delta], () => new Slide(this.base, s.delta));
+      const view = (slid: boolean, shownStage: Stage): Stage => ({
+        ...shownStage,
+        values: windowSource(slide, rawSlide, sel, slid, win, this.base.N3),
+        win,
+      });
+      if (!s.showTrail) {
+        out.originalView = this.memo('originalView', [...composeKey, win], () =>
+          view(false, original),
+        );
+        out.slidView = slide.identity
+          ? out.originalView
+          : this.memo('slidView', [...composeKey, s.delta, win], () => view(true, slid));
+      }
+    }
     if (!s.showStats && !questionMode(s)) return out;
 
     const routeKey = (r: Route) => [...selKey, s.delta, r, s.brightAt];
@@ -227,6 +260,59 @@ export class Computer {
     }
     return out;
   }
+}
+
+/**
+ * The overlay of the shown runs and steps in source values, to be windowed in the shader: per voxel the source value
+ * of the frame with the largest windowed value; where no frame is inside the window, the mean of the source values
+ * on the side (above To / below From) most frames fall on — so the shader's cut between voxels stays smooth and
+ * follows the frames shown (Unity's rawAcc / outRef).
+ */
+function windowSource(
+  winSlide: Slide,
+  rawSlide: Slide,
+  sel: Selection,
+  slid: boolean,
+  [lo, hi]: [number, number],
+  N3: number,
+): Float32Array {
+  const out = new Float32Array(N3);
+  const read = (sl: Slide, e: number, t: number, v: number) =>
+    slid ? sl.get(e, t, v) : sl.raw(e, t, v);
+  for (let v = 0; v < N3; v++) {
+    let best = 0;
+    let src = 0;
+    let above = 0;
+    let aboveSum = 0;
+    let below = 0;
+    let belowSum = 0;
+    for (const e of sel.runs) {
+      for (const t of sel.steps) {
+        const w = read(winSlide, e, t, v);
+        const r = read(rawSlide, e, t, v);
+        if (w > best) {
+          best = w;
+          src = r;
+        }
+        if (r > hi) {
+          above++;
+          aboveSum += r;
+        } else if (r < lo) {
+          below++;
+          belowSum += r;
+        }
+      }
+    }
+    out[v] =
+      best > 0
+        ? src
+        : above >= below
+          ? above
+            ? aboveSum / above
+            : hi + 1e-3
+          : belowSum / Math.max(below, 1);
+  }
+  return out;
 }
 
 function stageOfComposed(c: Composed, dataScale: number): Stage {

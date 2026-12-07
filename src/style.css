@@ -368,6 +368,12 @@ input {
   padding: 4px 4px;
 }
 /* buttons one below the other (the Data tab's data sets) */
+.align-report {
+  white-space: pre-wrap;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+}
 .stacked .btnrow {
   flex-direction: column;
 }

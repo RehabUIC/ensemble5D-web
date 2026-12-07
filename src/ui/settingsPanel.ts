@@ -12,6 +12,8 @@ import { h } from './dom';
 export interface PanelActions extends AnalysisActions {
   resetTurn: () => void;
   fitView: () => void;
+  /** finds the move of every run (applies it when the alignment is on) */
+  computeAlignment: () => void;
 }
 
 export function createSettingsPanel(
@@ -80,6 +82,15 @@ export function createSettingsPanel(
       ],
       (s) => `Rot ${name}   ${Math.round(s.initialRot[axis])}°`,
     );
+
+  // the move of every run, in words (updates as it is computed)
+  const reportEl = h('div', { class: 'note align-report' });
+  const alignReport: Control = {
+    el: reportEl,
+    sync: (s) => {
+      if (reportEl.textContent !== s.alignReport) reportEl.textContent = s.alignReport;
+    },
+  };
 
   const settingsTab: Control[] = [
     section('Statistic volumes'),
@@ -185,6 +196,11 @@ export function createSettingsPanel(
     //   1,
     //   0.01,
     // ),
+    // ALIGNMENT (as Unity's, at the end of Settings)
+    section('Alignment'),
+    check(store, 'alignOn', 'Align runs (rigid, on bone; run 1 first frame = reference)'),
+    choices([{ label: 'Compute', onClick: act.computeAlignment }]),
+    alignReport,
   ];
 
   // ---- analysis tab (analysisTab.ts)

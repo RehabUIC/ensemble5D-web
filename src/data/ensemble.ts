@@ -21,6 +21,10 @@ export interface EnsembleMeta {
   dtype?: 'float32' | 'uint8';
   title?: string;
   description?: string;
+  /** settings the data set opens with (any of the viewer's settings, e.g. the value window) */
+  view?: Record<string, unknown>;
+  /** the point the alignment turns about, in voxels (default: the volume's centre) */
+  align_centre?: number[];
 }
 
 export interface Ensemble {
@@ -38,6 +42,8 @@ export interface Ensemble {
   runNames: string[];
   /** run parameter p (e.g. speed), used by the slope and the δ timing law */
   params: number[];
+  /** the values as loaded, as bytes (uint8 data sets): what the alignment starts from and goes back to */
+  raw8?: Uint8Array;
 }
 
 export function makeEnsemble(meta: EnsembleMeta, data: Float32Array): Ensemble {
