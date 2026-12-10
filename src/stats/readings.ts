@@ -3,6 +3,8 @@
 // claims about the order hold on real numbers.
 //
 // A sentence completes "Shows …". In it, {run} is the run of "one run" and {now} the time step read by "scrub".
+// Beside that sentence (how to read the picture) stand the plain facts: what number each voxel holds (`holds`,
+// built from the two operations) and what kind of number the colour scale runs over (`quantity`).
 import type { RunOp, TimeOp } from './ops';
 
 export type Order = 'mf' | 'tf';
@@ -18,7 +20,7 @@ const timeKey = (s: TimeOp): TimeKey => (s === 'none' ? 'max' : s);
 
 const READ: Record<TimeKey, Record<RunKey, Entry>> = {
   mean: {
-    mean: 'where the value is high on average, over all runs and all time',
+    mean: 'the average value, over all runs and all time',
     max: [
       'where the highest run of each moment is high on average (not always the same run)',
       'where at least one run is high on average',
@@ -279,13 +281,85 @@ export interface ReadingContext {
   steps: number;
   /** the only selected run's name, when there is one */
   onlyRun?: string;
+  /** the threshold of "frac > h" */
+  h?: number;
+  /** the time step "scrub" reads */
+  time?: number;
 }
 
 export interface Reading {
   /** completes "Shows …" */
   text: string;
+  /** what number each voxel holds: the operations spelled out, a full sentence ('' when there is nothing) */
+  holds: string;
+  /** the kind of number the colour scale runs over, e.g. "data value", "share of runs" */
+  quantity: string;
   /** what to keep in mind when reading it */
   notes: string[];
+}
+
+// ---- the operations spelled out
+const STAT_NAME: Record<string, string> = {
+  none: 'maximum', // an overlay shows the largest value
+  mean: 'mean',
+  max: 'maximum',
+  min: 'minimum',
+  median: 'median',
+  std: 'standard deviation',
+};
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+/** Over Runs applied to x (a noun phrase), in words. */
+function runsOf(rho: RunOp, x: string, ctx: ReadingContext, hText: string): string {
+  const runs = count(ctx.runs, 'run');
+  if (rho === 'frac') return `the share of the ${runs} where ${x} is above ${hText}`;
+  if (rho === 'slope') return `the slope of ${x} against the run parameter p, across the ${runs}`;
+  return `the ${STAT_NAME[rho]} of ${x} across the ${runs}`;
+}
+
+/** Over Time applied to x (a noun phrase), in words. */
+function timeOf(sigma: TimeOp, x: string, ctx: ReadingContext, hText: string): string {
+  const steps = count(ctx.steps, 'time step');
+  if (sigma === 'frac') return `the share of the ${steps} where ${x} is above ${hText}`;
+  if (sigma === 'argmax') return `the time step at which ${x} is largest`;
+  return `the ${STAT_NAME[sigma]} of ${x} over the ${steps}`;
+}
+
+/** What each voxel holds: the route's two operations in their order ("one run" and "scrub" only pick values). */
+function holdsOf(r: RouteSpec, ctx: ReadingContext, run: string, now: string): string {
+  const hText = ctx.h === undefined ? 'h' : `h = ${ctx.h.toFixed(2)}`;
+  const picksRun = r.rho === 'one';
+  const picksTime = r.sigma === 'scrub';
+  const x = `its value${picksRun ? ` in ${run}` : ''}${picksTime ? ` ${now}` : ''}`;
+  if (picksRun && picksTime) return `Each voxel: ${x}.`;
+  if (picksRun) return `Each voxel: ${timeOf(r.sigma, x, ctx, hText)}.`;
+  if (picksTime) return `Each voxel: ${runsOf(r.rho, x, ctx, hText)}.`;
+  return r.order === 'mf'
+    ? `Each voxel: first, at each time step, ${runsOf(r.rho, x, ctx, hText)}; then ${timeOf(r.sigma, 'that per-step result', ctx, hText)}.`
+    : `Each voxel: first, for each run, ${timeOf(r.sigma, x, ctx, hText)}; then ${runsOf(r.rho, 'that per-run result', ctx, hText)}.`;
+}
+
+/** The kind of number a route ends with: what its colour scale runs over. */
+function quantityOf(r: RouteSpec): string {
+  const ofRuns =
+    r.rho === 'frac'
+      ? 'share of runs'
+      : r.rho === 'std'
+        ? 'spread across runs'
+        : r.rho === 'slope'
+          ? 'slope against p'
+          : null;
+  const ofTime =
+    r.sigma === 'frac'
+      ? 'share of time'
+      : r.sigma === 'argmax'
+        ? 'time step'
+        : r.sigma === 'std'
+          ? 'spread over time'
+          : null;
+  // the last operation names the result, unless it only passes on what the first one made
+  const [last, first] = r.order === 'mf' ? [ofTime, ofRuns] : [ofRuns, ofTime];
+  return last ?? first ?? 'data value';
 }
 
 const PLAIN_RUN: RunOp[] = ['none', 'mean', 'max', 'min', 'median'];
@@ -320,11 +394,14 @@ export function showsTime(r: RouteSpec): boolean {
 
 /** One route's sentence and notes, for the runs and steps that take part. */
 export function describeRoute(r: RouteSpec, ctx: ReadingContext): Reading {
-  if (ctx.runs === 0) return { text: 'nothing: no run is selected', notes: [] };
-  if (ctx.steps === 0) return { text: 'nothing: no time step is shown', notes: [] };
+  if (ctx.runs === 0)
+    return { text: 'nothing: no run is selected', holds: '', quantity: '', notes: [] };
+  if (ctx.steps === 0)
+    return { text: 'nothing: no time step is shown', holds: '', quantity: '', notes: [] };
   const notes: string[] = [];
   let { rho, sigma } = r;
   let now = 'at the current time step';
+  let nowShort = ctx.time === undefined ? now : `at t${ctx.time}`;
   let run = r.runName ? `run ${r.runName}` : 'that run';
 
   // one time step: a plain statistic over time is that step's value; the others have nothing to work on
@@ -337,7 +414,7 @@ export function describeRoute(r: RouteSpec, ctx: ReadingContext): Reading {
       );
     if (PLAIN_TIME.includes(sigma)) {
       sigma = 'scrub';
-      now = 'at the one time step shown';
+      now = nowShort = 'at the one time step shown';
     }
   }
   // one run: a plain statistic over runs is that run's value
@@ -358,11 +435,15 @@ export function describeRoute(r: RouteSpec, ctx: ReadingContext): Reading {
       `Here the threshold h is compared with ${scale}, not a data value: read it only if h makes sense on that scale.`,
     );
   const text = routeReading(rho, sigma, r.order).replace('{run}', run).replace('{now}', now);
-  return { text, notes };
+  return { text, holds: holdsOf(spec, ctx, run, nowShort), quantity: quantityOf(spec), notes };
 }
 
 const sameOp = (a: RunOp | TimeOp, b: RunOp | TimeOp) =>
   (a === 'none' ? 'max' : a) === (b === 'none' ? 'max' : b);
+
+const GAP_HOLDS =
+  'Each voxel: the size of the difference between the time-first and the member-first result, |TF − MF|.';
+const GAP_QUANTITY = 'size of the difference';
 
 /** The order gap TF − MF of two routes (each with its own operations). */
 export function describeGap(
@@ -380,6 +461,8 @@ export function describeGap(
   if (same && (degenerate || orderFree(tf.rho, tf.sigma)))
     return {
       text: 'nothing: here the order makes no difference',
+      holds: GAP_HOLDS,
+      quantity: GAP_QUANTITY,
       notes: [
         degenerate
           ? 'With one run or one time step, both orders read the same values.'
@@ -391,6 +474,8 @@ export function describeGap(
   const known = same ? gapReading(tf.rho, tf.sigma) : null;
   return {
     text: known ? known.text : 'where the two orders give different results',
+    holds: GAP_HOLDS,
+    quantity: GAP_QUANTITY,
     notes: same
       ? []
       : ['The two routes use different operations, so this is not a pure order gap.'],

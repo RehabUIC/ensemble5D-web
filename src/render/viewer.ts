@@ -14,8 +14,8 @@ export interface Viewer {
   onFrame: Set<(dt: number) => void>;
   /** functions run when the view changes size */
   onResize: Set<() => void>;
-  /** keep the picture centred in the part of the view not covered by a panel on the right (pixels) */
-  setRightInset: (px: number) => void;
+  /** keep the picture centred in the part of the view not covered on the left and on the right (pixels) */
+  setInsets: (left: number, right: number) => void;
   /** turns a 3D point into a position on the page (pixels inside the view) */
   toScreen: (p: THREE.Vector3) => { x: number; y: number; visible: boolean };
   dispose: () => void;
@@ -41,15 +41,15 @@ export function createViewer(container: HTMLElement): Viewer {
   const onFrame = new Set<(dt: number) => void>();
   const onResize = new Set<() => void>();
 
-  let rightInset = 0;
+  let inset = 0; // right − left
   const resize = () => {
     const w = Math.max(container.clientWidth, 1);
     const h = Math.max(container.clientHeight, 1);
     renderer.setSize(w, h);
     labels.setSize(w, h);
     camera.aspect = w / h;
-    // shift the picture left by half the panel's width, so it is centred in the free space
-    camera.setViewOffset(w, h, rightInset / 2, 0, w, h);
+    // shift the picture by half the difference of the covered widths, so it is centred in the free space
+    camera.setViewOffset(w, h, inset / 2, 0, w, h);
     camera.updateProjectionMatrix();
     onResize.forEach((fn) => fn());
   };
@@ -84,9 +84,9 @@ export function createViewer(container: HTMLElement): Viewer {
     onFrame,
     onResize,
     toScreen,
-    setRightInset: (px: number) => {
-      if (px === rightInset) return;
-      rightInset = px;
+    setInsets: (left: number, right: number) => {
+      if (right - left === inset) return;
+      inset = right - left;
       resize();
     },
     dispose: () => {

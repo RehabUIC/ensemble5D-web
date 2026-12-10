@@ -1,14 +1,15 @@
 // tableView.ts — a core's table in the 3D scene, as the Unity viewer's (FollowVolume / UpdatePickLink):
-//   it stands above the big volume like world-space UI, turns with the mouse turn (not the initial offset),
-//   at the depth of the picked voxel; with several cores the tables stand side by side and glide to their places.
-//   A curve leaves the picked voxel straight up and meets the table's floor in a ring.
+//   it stands above the big volume like world-space UI and keeps facing the viewer (unlike Unity's, it does not
+//   turn with the volume), at the depth the picked voxel has before the mouse turn; with several cores the tables
+//   stand side by side and glide to their places.
+//   A curve leaves the picked voxel upwards and meets the table's floor in a ring.
 //   While any run is slid (δ ≠ 0), the raw table (values before the slide) stands behind, a little up and right.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import type { TableLayout, TablePainter } from '../ui/tablePainter';
 
 export class TableView {
-  /** the table's space (Unity's plotRoot): on the volume's root, turned by the mouse turn */
+  /** the table's space (Unity's plotRoot): on the volume's root, not turned */
   readonly root = new THREE.Group();
   private readonly texture: THREE.CanvasTexture;
   private readonly plane: THREE.Mesh;
@@ -109,7 +110,7 @@ export class TableView {
     const top = new THREE.Vector3(
       THREE.MathUtils.clamp(voxel.x, -W * 0.45, W * 0.45),
       this.floorY,
-      voxel.z,
+      this.wallZ, // the table's own depth: the voxel's changes as the volume turns
     );
     const a0 = voxel.clone().add(new THREE.Vector3(0, halfVoxel, 0));
     const lift = Math.max(top.y - a0.y, 1e-4) * 0.55;

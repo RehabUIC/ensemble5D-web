@@ -46,7 +46,8 @@ export function histogram(d: ScaleData): Float64Array {
   return bins;
 }
 
-const short = (x: number): string => {
+/** A value in few digits (the ends of a colour scale). */
+export const short = (x: number): string => {
   const a = Math.abs(x);
   if (a === 0) return '0';
   return a >= 100

@@ -434,7 +434,7 @@ input {
 }
 .card.gapcard {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 4px;
   padding: 4px;
   min-width: 0;
@@ -662,29 +662,11 @@ input {
   justify-content: center;
 }
 
-/* the analytical view: six cards in one row */
-.card.compact {
-  width: 132px;
+/* the step column's cards: one width (EnsembleScene lays the column out for it) */
+.card.step {
+  box-sizing: border-box;
+  width: 170px;
   min-width: 0;
-  max-width: 132px;
-}
-/* the operation cards are a little wider, so the menu shows its whole word */
-.card.op.compact {
-  width: 148px;
-  max-width: 148px;
-}
-.card.compact .oprow .kind {
-  flex: 0 0 auto;
-  font-size: 10px;
-  letter-spacing: 0.2px;
-}
-/* the menu keeps room for its whole word (mean, max, median, …) */
-.card.compact .oprow .dd {
-  min-width: 70px;
-}
-.card.compact .btn.small {
-  padding: 2px 4px;
-  font-size: 11px;
 }
 
 /* the Analysis tab: wide buttons (questions wrap over two lines), the answer's texts */
@@ -815,6 +797,34 @@ input {
 .reading .text {
   font-size: 14px;
 }
+.reading .holds {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 2px 0;
+}
+.reading .legend {
+  margin: 6px 0 2px;
+}
+.reading .legend .scale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.reading .legend .bar {
+  flex: 1;
+  min-width: 80px;
+  height: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+}
+.reading .legend .caption {
+  color: var(--quiet);
+  font-size: 11.5px;
+  text-align: center;
+}
 .reading .line {
   margin-top: 3px;
   font-weight: 600;
@@ -851,9 +861,9 @@ input {
   pointer-events: none;
 }
 
-/* ------------------------------------------------------------------ the row of small volumes: a compact band under the top bar */
-/* its cards stand on the small volumes, a little tighter than a card elsewhere; ensembleScene.ts keeps
-   ROW_CARDS of height for them */
+/* ------------------------------------------------------------------ the column of small volumes down the left side */
+/* its cards stand beside the small volumes, a little tighter than a card elsewhere; ensembleScene.ts keeps
+   CARD_H_PX of height for them */
 .labels-layer > .card {
   padding: 2px 6px 3px;
   transform: translateY(-1px);

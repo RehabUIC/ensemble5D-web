@@ -1,42 +1,32 @@
-// chainCards.ts — the cards above the small volumes (the step chain), as in the Unity viewer:
-//   normal view:      original → δ → [MEMBER FIRST: Over Runs → Over Time]   [TF − MF]
+// chainCards.ts — the cards beside the small volumes (the step chain, a column down the left side):
+//   normal view:      original → [MEMBER FIRST: Over Runs → Over Time]   [TF − MF]
 //                     (or TIME FIRST: Over Time → Over Runs); TF − MF shows the order gap in the big volume
-//   analytical view:  original → δ → [TIME FIRST: Over Time → Over Runs] [MEMBER FIRST: Over Runs → Over Time]
+//   analytical view:  original → [TIME FIRST: Over Time → Over Runs] [MEMBER FIRST: Over Runs → Over Time]
 //                     [TF − MF | TF | MF]: what the big volume shows
-// The Over Runs / Over Time cards of the normal view can be dragged past each other to swap the order.
+// The Over Runs / Over Time cards of the normal view can be dragged past each other to swap the order (the upper
+// one comes first).
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import type { Store } from '../app/store';
 import { litRuns, litSteps, questionMode, type GapView, type ViewState } from '../app/state';
 import type { EnsembleScene } from '../render/ensembleScene';
 import { RUN_MENU, RUN_MENU_ANALYTICAL, TIME_MENU, type RunOp, type TimeOp } from '../stats/ops';
-import { isNoDelta } from '../stats/slide';
 import { h, select, setSelect } from './dom';
 
 export type SlotKind =
-  'original' | 'delta' | 'runs' | 'time' | 'mfRuns' | 'mfTime' | 'tfTime' | 'tfRuns';
-
-export interface ChainActions {
-  autoKappa: () => void;
-  autoDelta: () => void;
-  resetDelta: () => void;
-}
+  'original' | 'runs' | 'time' | 'mfRuns' | 'mfTime' | 'tfTime' | 'tfRuns';
 
 /** The slots shown for the current settings, in order. */
 export function slotKinds(s: ViewState): SlotKind[] {
-  if (s.analytical) return ['original', 'delta', 'tfTime', 'tfRuns', 'mfRuns', 'mfTime'];
+  if (s.analytical) return ['original', 'tfTime', 'tfRuns', 'mfRuns', 'mfTime'];
   if (s.question >= 0)
     // a preset question: its formula's steps (with the gap: both routes, as in the Analytical view)
     return s.qShowGap
-      ? ['original', 'delta', 'tfTime', 'tfRuns', 'mfRuns', 'mfTime']
+      ? ['original', 'tfTime', 'tfRuns', 'mfRuns', 'mfTime']
       : s.qMemberFirst
-        ? ['original', 'delta', 'mfRuns', 'mfTime']
-        : ['original', 'delta', 'tfTime', 'tfRuns'];
-  if (!s.showStats) return ['original', 'delta'];
-  return [
-    'original',
-    'delta',
-    ...((s.timeFirst ? ['time', 'runs'] : ['runs', 'time']) as SlotKind[]),
-  ];
+        ? ['original', 'mfRuns', 'mfTime']
+        : ['original', 'tfTime', 'tfRuns'];
+  if (!s.showStats) return ['original'];
+  return ['original', ...((s.timeFirst ? ['time', 'runs'] : ['runs', 'time']) as SlotKind[])];
 }
 
 // the statistics' names on the cards (Unity's RunStatNames / TimeStatNames)
@@ -81,11 +71,9 @@ const opKey = (kind: 'runs' | 'time', route: Route): OpKey =>
 export function createChainCards(
   store: Store<ViewState>,
   scene: EnsembleScene,
-  params: number[],
   T: number,
   runNames: string[],
   dataMax: number,
-  act: ChainActions,
 ) {
   const objects: CSS2DObject[] = [];
   let layoutKey = '';
@@ -108,7 +96,7 @@ export function createChainCards(
     return st.length === 1 ? `t${st[0]}` : `t${st[0]}…t${st[st.length - 1]}`;
   };
 
-  // ---- the card right of the row: TF − MF (normal view) or TF − MF / TF / MF (analytical view)
+  // ---- the card under the column: TF − MF (normal view) or TF − MF / TF / MF (analytical view)
   const gapBtn = h(
     'button',
     { class: 'btn gapbtn', title: 'Show the order gap TF − MF in the big volume' },
@@ -122,10 +110,10 @@ export function createChainCards(
   });
   const gapCard = h('div', { class: 'card gapcard' }, gapBtn, ...gapViewBtns);
   const gapObj = new CSS2DObject(gapCard);
-  gapObj.center.set(0, 0.5);
-  scene.scene.add(gapObj);
+  gapObj.center.set(0.5, 0);
+  scene.chain.add(gapObj);
 
-  // ---- dragging the Over Runs / Over Time cards (RunTimeGridCardDrag.cs): the card on the left comes first
+  // ---- dragging the Over Runs / Over Time cards (RunTimeGridCardDrag.cs): the upper card comes first
   const normalCards: Partial<Record<'runs' | 'time', HTMLElement>> = {};
   function makeDraggable(card: HTMLElement, kind: 'runs' | 'time'): void {
     card.classList.add('draggable');
@@ -158,8 +146,8 @@ export function createChainCards(
       if (moved && other) {
         const mine = card.getBoundingClientRect();
         const theirs = other.getBoundingClientRect();
-        const iAmLeft = mine.left + mine.width / 2 < theirs.left + theirs.width / 2;
-        const timeFirst = kind === 'time' ? iAmLeft : !iAmLeft;
+        const iAmFirst = mine.top + mine.height / 2 < theirs.top + theirs.height / 2;
+        const timeFirst = kind === 'time' ? iAmFirst : !iAmFirst;
         if (timeFirst !== store.get().timeFirst) {
           dropFrom = { kind, x: mine.left + mine.width / 2, y: mine.top + mine.height / 2 };
           store.set({ timeFirst });
@@ -315,37 +303,13 @@ export function createChainCards(
   }
 
   function cardFor(kind: SlotKind, preset: boolean): HTMLElement {
-    if (preset && kind !== 'original' && kind !== 'delta' && kind !== 'runs' && kind !== 'time')
+    if (preset && kind !== 'original' && kind !== 'runs' && kind !== 'time')
       return presetCard(kind);
     switch (kind) {
       case 'original': {
         const info = h('div', { class: 'info' });
         updaters.push((s) => (info.textContent = `${runsLabel(s)} · ${timeLabelOf(s)}`));
         return h('div', { class: 'card big' }, h('div', { class: 'title' }, 'original'), info);
-      }
-      case 'delta': {
-        const title = h('div', { class: 'title' });
-        updaters.push((s) => {
-          title.textContent = isNoDelta(s.delta, params)
-            ? 'δ = 0'
-            : s.deltaSource === 'manual'
-              ? 'δ = manual'
-              : s.deltaSource === 'auto'
-                ? 'δ = auto'
-                : 'δ = κ';
-        });
-        return h(
-          'div',
-          { class: 'card big' },
-          title,
-          h(
-            'div',
-            { class: 'btnrow' },
-            h('button', { class: 'btn small', onclick: act.autoKappa }, 'Auto κ'),
-            h('button', { class: 'btn small', onclick: act.autoDelta }, 'Auto δ'),
-            h('button', { class: 'btn small', onclick: act.resetDelta }, 'Reset δ'),
-          ),
-        );
       }
       case 'runs':
         return opCard('runs', 'normal');
@@ -397,12 +361,15 @@ export function createChainCards(
   }
 
   return {
-    /** call when the settings change: rebuilds the cards if the row changed, else only updates them */
-    update(s: ViewState) {
+    /**
+     * Call when the settings or the view's size change: rebuilds the cards if the column changed, else only
+     * updates them. `perPx` = view units per pixel at the column (the cards' sizes are in pixels).
+     */
+    update(s: ViewState, perPx: number) {
       const kinds = slotKinds(s);
       const preset = !s.analytical && s.question >= 0;
       const key =
-        kinds.join(',') + '|' + s.statSize + '|' + (preset ? `q${s.question}` : s.analytical);
+        [kinds.join(','), s.statSize, preset ? `q${s.question}` : s.analytical, perPx.toFixed(5)].join('|');
       const swapped =
         !questionMode(s) && s.showStats && lastTimeFirst !== null && lastTimeFirst !== s.timeFirst;
       lastTimeFirst = s.timeFirst;
@@ -416,25 +383,22 @@ export function createChainCards(
         updaters = [];
         delete normalCards.runs;
         delete normalCards.time;
-        // a compact row under the top bar: small volumes, their cards (wider than they are) side by side
         const size = Math.max(0.12, 0.12 + 0.15 * (s.statSize - 0.2));
-        const both = kinds.length > 5; // both routes side by side
-        const gapAfter = both ? [1, 3] : [1];
-        const pad = both ? 0.165 : 0.17; // half a card and a margin
-        const slots = scene.layoutRow(kinds.length, size, gapAfter, both ? 0.325 : 0.34, 0.2);
+        const both = kinds.length > 4; // both routes, one under the other
+        const slots = scene.layoutColumn(kinds.length, size, both ? [0, 2] : [0], perPx);
         kinds.forEach((kind, k) => {
           const el = cardFor(kind, preset);
-          el.classList.toggle('compact', kinds.length > 5); // six cards in a row: narrower
+          el.classList.add('step');
           const obj = new CSS2DObject(el);
-          obj.center.set(0.5, 1);
-          slots[k].top.add(obj);
+          obj.center.set(0, 0.5);
+          slots[k].card.add(obj);
           objects.push(obj);
         });
         const frames = both
           ? [
               {
-                from: 2,
-                to: 3,
+                from: 1,
+                to: 2,
                 colour: '#ff9f43',
                 el: frameLabel(
                   'TIME FIRST',
@@ -446,8 +410,8 @@ export function createChainCards(
                 onClick: () => store.set({ gapView: 'tf' }),
               },
               {
-                from: 4,
-                to: 5,
+                from: 3,
+                to: 4,
                 colour: '#4fb3ff',
                 el: frameLabel(
                   'MEMBER FIRST',
@@ -462,8 +426,8 @@ export function createChainCards(
           : preset
             ? [
                 {
-                  from: 2,
-                  to: 3,
+                  from: 1,
+                  to: 2,
                   colour: '#f0a830',
                   el: frameLabel(
                     s.qMemberFirst ? 'MEMBER FIRST' : 'TIME FIRST',
@@ -476,8 +440,8 @@ export function createChainCards(
             : s.showStats
               ? [
                   {
-                    from: 2,
-                    to: 3,
+                    from: 1,
+                    to: 2,
                     colour: '#f0a830',
                     el: frameLabel(
                       s.timeFirst ? 'TIME FIRST' : 'MEMBER FIRST',
@@ -489,16 +453,15 @@ export function createChainCards(
                   },
                 ]
               : [];
-        scene.setFrames(frames, pad);
-        // the TF − MF card stands right of the last slot, clear of the frame, at the row's mid height
-        const last = slots[slots.length - 1].view.root.position;
-        gapObj.position.set(last.x + pad + 0.02, scene.rowMid, 0);
+        scene.setFrames(frames);
+        // the TF − MF card hangs under the column, in its middle
+        gapObj.position.set(scene.columnWidth / 2, scene.columnBottom - 8 * perPx, 0);
         // the swap: the two operation volumes (with their cards) glide to their new places (Unity's AnimateSwap)
         if (swapped) {
-          const xa = slots[2].view.root.position.x;
-          const xb = slots[3].view.root.position.x;
-          scene.glide(2, xb, xa);
-          scene.glide(3, xa, xb);
+          const ya = slots[1].view.root.position.y;
+          const yb = slots[2].view.root.position.y;
+          scene.glide(1, yb, ya);
+          scene.glide(2, ya, yb);
           flyDropped();
         }
       }

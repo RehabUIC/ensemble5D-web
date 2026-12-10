@@ -215,15 +215,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     showBento: () => store.set({ bento: true, question: -1, analytical: false }),
   };
   const panel = createSettingsPanel(store, ens, actions, computer.questions);
-  const chain = createChainCards(
-    store,
-    scene,
-    ens.params,
-    ens.T,
-    ens.runNames,
-    ens.meta.data_max,
-    actions,
-  );
+  const chain = createChainCards(store, scene, ens.T, ens.runNames, ens.meta.data_max);
   root.append(runCards.root, timeline.root, reading.root, panel.root);
 
   // ---- cores
@@ -390,14 +382,12 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     updateSlices(store.get(), dt);
     tables.frame(dt);
   });
-  viewer.onResize.add(() => layoutPanels(store.get()));
+  viewer.onResize.add(() => (pending = true)); // the step column is laid out in pixels
 
   function stageOf(kind: SlotKind, c: Computed, s: ViewState): Stage | undefined {
     switch (kind) {
       case 'original':
         return c.original;
-      case 'delta':
-        return c.slid;
       case 'runs':
         return s.timeFirst ? c.final : c.first;
       case 'time':
@@ -511,6 +501,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       winHi: mainLook.winHi,
       level: mainLook.level,
     });
+    reading.setScale(mainLook.vMin, mainLook.vMax);
     scene.main.setCrop(s.crop);
     scene.cropBox.visible = s.showCropBox;
     scene.cropBox.scale.set(s.crop.x1 - s.crop.x0, s.crop.y1 - s.crop.y0, s.crop.z1 - s.crop.z0);
@@ -522,7 +513,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     scene.setTurn(s.yaw, s.pitch, s.initialRot);
 
     // the small volumes and their cards
-    chain.update(s);
+    chain.update(s, pxSize());
     const kinds = slotKinds(s);
     kinds.forEach((kind, k) => {
       const found = stageOf(kind, c, s);
@@ -609,8 +600,9 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     const depth = Math.max(cam.position.z - scene.mainOffset.z, 0.1);
     const perPx =
       (2 * depth * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) / Math.max(el.clientHeight, 1);
-    // the picture is centred in the view without the settings panel (viewer.setRightInset)
-    const half = (Math.max(el.clientWidth - (s.settingsOpen ? 332 : 0), 100) / 2) * perPx;
+    // the picture is centred in the view without the step column and the settings panel (viewer.setInsets)
+    const covered = leftInset(s) + (s.settingsOpen ? 332 : 0);
+    const half = (Math.max(el.clientWidth - covered, 100) / 2) * perPx;
     const { x, y } = scene.mainOffset;
     const k = scene.main.root.scale.x;
     // the lowest free point: just above the timeline (86 px from the view's bottom)
@@ -728,13 +720,34 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     return false;
   }
 
+  /** View units per pixel at the step column's depth (z = 0). */
+  function pxSize(): number {
+    const cam = viewer.camera;
+    const visH = 2 * cam.position.z * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    return visH / Math.max(viewer.renderer.domElement.clientHeight, 1);
+  }
+
+  /** The width the step column covers on the left (pixels); the Bento box has no column. */
+  function leftInset(s: ViewState): number {
+    return s.bento ? 0 : Math.round(scene.columnWidth / pxSize());
+  }
+
   function layoutPanels(s: ViewState): void {
     const right = s.settingsOpen ? 344 : 12;
-    viewer.setRightInset(s.settingsOpen ? 332 : 0);
+    const insetL = leftInset(s);
+    const insetR = s.settingsOpen ? 332 : 0;
+    viewer.setInsets(insetL, insetR);
+    // the step column stands right of the run cards (136 px with their margins)
+    const w = viewer.renderer.domElement.clientWidth;
+    scene.chain.position.x = (136 - w / 2 + (insetR - insetL) / 2) * pxSize();
     timeline.setWidth(window.innerWidth - right - 24);
     // the Reading card stands in the bottom right corner of the free view, above the timeline
     reading.root.style.right = `${right}px`;
-    reading.setWidth(Math.min(400, window.innerWidth - right - 160));
+    // …and right of the big volume and the slice guide under it (the box unturned, at the column's depth)
+    const centre = (w + insetL - insetR) / 2 + scene.mainOffset.x / pxSize();
+    const boxHalf = (scene.main.box.scale.x * scene.main.root.scale.x) / 2 / pxSize();
+    const beside = w - (right - 12) - (centre + boxHalf) - 24;
+    reading.setWidth(Math.min(400, window.innerWidth - right - 160, Math.max(260, beside)));
   }
 
   // start with one core in the middle, as the Unity viewer's first core
