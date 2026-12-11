@@ -2,7 +2,7 @@
 // The big volume, the small statistic volumes and the step volumes are all VolumeViews.
 import * as THREE from 'three';
 import { LUT_SIZE, colormapBytes, type ColormapName } from './colormaps';
-import { volumeFragment, volumeVertex } from './volumeShader';
+import { lineFragment, lineVertex, volumeFragment, volumeVertex } from './volumeShader';
 
 export interface VolumeLook {
   style: number; // 0 composite, 1 MIP, 2 isosurface, 3 shells
@@ -244,6 +244,52 @@ export class VolumeView {
       uCropLo: u.uCropLo,
       uCropHi: u.uCropHi,
     };
+  }
+
+  /**
+   * A line among this volume's data: the data in front of each of its points covers it, as much as it is opaque
+   * there (the line is drawn under the volume marched from the viewer to that point). The line may stand anywhere
+   * in the scene. Its geometry needs `position` and `aColour` (r, g, b as shown, and the opacity) per point.
+   */
+  lineAmong(geometry: THREE.BufferGeometry): THREE.Line {
+    const material = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: lineVertex,
+      fragmentShader: lineFragment,
+      transparent: true,
+      depthTest: false, // the volume writes no depth: what covers the line is worked out in the shader
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor, // premultiplied, as the volume
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      // the volume's own uniform objects (the line follows its values and look), and the line's three
+      uniforms: {
+        ...this.material.uniforms,
+        uWorldToVolume: { value: new THREE.Matrix4() },
+        uClipToVolume: { value: new THREE.Matrix4() },
+        uCamVolume: { value: new THREE.Vector3() },
+        uViewport: { value: new THREE.Vector4() },
+      },
+    });
+    const line = new THREE.Line(geometry, material);
+    line.frustumCulled = false;
+    line.onBeforeRender = (renderer, _scene, camera) => {
+      const u = material.uniforms;
+      const toVolume = (u.uWorldToVolume.value as THREE.Matrix4)
+        .copy(this.mesh.matrixWorld)
+        .invert();
+      (u.uClipToVolume.value as THREE.Matrix4)
+        .multiplyMatrices(toVolume, camera.matrixWorld)
+        .multiply(camera.projectionMatrixInverse);
+      (u.uCamVolume.value as THREE.Vector3)
+        .setFromMatrixPosition(camera.matrixWorld)
+        .applyMatrix4(toVolume);
+      renderer.getCurrentViewport(u.uViewport.value as THREE.Vector4);
+      // the volume sets these when it is drawn; here too, should the line ever be drawn first
+      u.uObjToWorldDir.value.setFromMatrix4(this.mesh.matrixWorld);
+      u.uNormalToWorld.value.getNormalMatrix(this.mesh.matrixWorld);
+    };
+    return line;
   }
 
   /** the mesh, for mouse picking */

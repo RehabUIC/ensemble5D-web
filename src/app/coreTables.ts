@@ -76,7 +76,7 @@ export function createCoreTables(
       h('button', { class: 'btn small', onclick: () => stepKappa(1) }, '>'),
     );
     // the CSS2D element only places it; the card inside scales (a scale on the placed element would move it)
-    const view = new TableView(painter, h('div', { class: 'kappa-anchor' }, card));
+    const view = new TableView(painter, h('div', { class: 'kappa-anchor' }, card), scene.main);
     scene.main.root.add(view.root);
     const el = h('div', { class: 'core-label' });
     const label = new CSS2DObject(el);

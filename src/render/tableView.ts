@@ -2,11 +2,13 @@
 //   it stands above the big volume like world-space UI and keeps facing the viewer (unlike Unity's, it does not
 //   turn with the volume), at the depth the picked voxel has before the mouse turn; with several cores the tables
 //   stand side by side and glide to their places.
-//   A curve leaves the picked voxel upwards and meets the table's floor in a ring.
+//   A curve leaves the picked voxel upwards and meets the table's floor in a ring. The curve is a line among the
+//   volume's data: the data in front of it covers it (VolumeView.lineAmong).
 //   While any run is slid (δ ≠ 0), the raw table (values before the slide) stands behind, a little up and right.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import type { TableLayout, TablePainter } from '../ui/tablePainter';
+import type { VolumeView } from './volumeView';
 
 export class TableView {
   /** the table's space (Unity's plotRoot): on the volume's root, not turned */
@@ -29,6 +31,8 @@ export class TableView {
   constructor(
     readonly painter: TablePainter,
     kappaCard: HTMLElement,
+    /** the volume the link's voxel is in */
+    volume: VolumeView,
   ) {
     this.texture = new THREE.CanvasTexture(painter.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -54,11 +58,8 @@ export class TableView {
     this.rawPlane.visible = false;
     const lg = new THREE.BufferGeometry();
     lg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(41 * 3), 3));
-    lg.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(41 * 4), 4));
-    this.link = new THREE.Line(
-      lg,
-      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthTest: false }),
-    );
+    lg.setAttribute('aColour', new THREE.Float32BufferAttribute(new Float32Array(41 * 4), 4));
+    this.link = volume.lineAmong(lg);
     this.link.renderOrder = 12;
     this.ring = new THREE.LineLoop(
       new THREE.BufferGeometry(),
@@ -117,8 +118,8 @@ export class TableView {
     const a1 = a0.clone().add(new THREE.Vector3(0, lift, 0));
     const a2 = top.clone().sub(new THREE.Vector3(0, lift, 0));
     const pos = this.link.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const col = this.link.geometry.getAttribute('color') as THREE.BufferAttribute;
-    const c = new THREE.Color(colour);
+    const col = this.link.geometry.getAttribute('aColour') as THREE.BufferAttribute;
+    const c = new THREE.Color(colour).convertLinearToSRGB(); // as shown: the link's shader writes it as it is
     for (let i = 0; i <= 40; i++) {
       const u = i / 40;
       const w = 1 - u;
@@ -166,6 +167,7 @@ export class TableView {
     this.plane.geometry.dispose();
     this.rawPlane.geometry.dispose();
     this.link.geometry.dispose();
+    (this.link.material as THREE.Material).dispose();
     this.ring.geometry.dispose();
   }
 }

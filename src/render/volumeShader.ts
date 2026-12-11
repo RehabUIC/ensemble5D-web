@@ -11,6 +11,9 @@
 // Opacity is corrected for the step length, so the picture keeps its look when the sampling rate changes.
 //
 // Coordinates: the box is −0.5..0.5 in object space; texture coordinates are that + 0.5.
+//
+// A line among the data (lineVertex / lineFragment) uses the same marching: for each of its pixels the volume is
+// marched from the viewer as far as the line, and the line is drawn under what was gathered there.
 
 export const volumeVertex = /* glsl */ `
 out vec3 vObj;      // this point of the box, object space
@@ -22,12 +25,11 @@ void main() {
 }
 `;
 
-export const volumeFragment = /* glsl */ `
+// the uniforms and the marching, shared by the volume and by a line among its data
+const marching = /* glsl */ `
 precision highp float;
 precision highp sampler3D;
 
-in vec3 vObj;
-in vec3 vCamObj;
 out vec4 fragColor;
 
 uniform sampler3D uVolume;
@@ -300,16 +302,16 @@ vec4 marchShells(vec3 cam, vec3 dir, float tNear, float tFar) {
   return acc;
 }
 
-void main() {
-  vec3 cam = vCamObj;
-  vec3 dir = normalize(vObj - cam);
+// The volume's picture along one ray (premultiplied alpha): through the whole crop box, or only as far as tStop
+// (what lies in front of a point among the data). The samples are the same ones in both cases.
+vec4 marchRay(vec3 cam, vec3 dir, float tStop) {
   vec3 inv = 1.0 / dir;
   vec3 t0 = (uCropLo - cam) * inv;
   vec3 t1 = (uCropHi - cam) * inv;
   vec3 tmin3 = min(t0, t1), tmax3 = max(t0, t1);
   float tNear = max(max(max(tmin3.x, tmin3.y), tmin3.z), 0.0);
   float tFar = min(min(tmax3.x, tmax3.y), tmax3.z);
-  if (tFar <= tNear) discard;
+  if (tFar <= tNear) return vec4(0.0);
 
   // the step: 1 / uRate voxels along this ray (a ray crosses length(dir * D) voxels per unit of t)
   vec3 D = max(floor(1.0 / max(uTexel, vec3(1e-4)) + 0.5), vec3(1.0));
@@ -322,12 +324,57 @@ void main() {
   }
   gRefVox = max(D.x, max(D.y, D.z)) / REF_SAMPLES;
 
-  vec4 c;
-  if (uMode < 0.5) c = marchComposite(cam, dir, tNear, tFar);
-  else if (uMode < 1.5) c = marchMip(cam, dir, tNear, tFar);
-  else if (uMode < 2.5) c = marchIso(cam, dir, tNear, tFar);
-  else c = marchShells(cam, dir, tNear, tFar);
+  tFar = min(tFar, tStop);
+  if (tFar <= tNear) return vec4(0.0);
+  if (uMode < 0.5) return marchComposite(cam, dir, tNear, tFar);
+  if (uMode < 1.5) return marchMip(cam, dir, tNear, tFar);
+  if (uMode < 2.5) return marchIso(cam, dir, tNear, tFar);
+  return marchShells(cam, dir, tNear, tFar);
+}
+`;
+
+export const volumeFragment = /* glsl */ `
+${marching}
+in vec3 vObj;
+in vec3 vCamObj;
+void main() {
+  vec4 c = marchRay(vCamObj, normalize(vObj - vCamObj), 1e20);
   if (c.a <= 0.0) discard;
   fragColor = c;   // premultiplied alpha
+}
+`;
+
+// ---- a line among the data (the link from a core's voxel to its table).
+// The line's points are given in any space; uWorldToVolume takes them to the volume's box.
+export const lineVertex = /* glsl */ `
+uniform mat4 uWorldToVolume;
+in vec4 aColour;    // the line's colour as shown (not linear) and its opacity
+out vec3 vObj;      // this point of the line, the volume's object space
+out vec4 vColour;
+void main() {
+  vObj = (uWorldToVolume * modelMatrix * vec4(position, 1.0)).xyz;
+  vColour = aColour;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+// The ray is the pixel's own (through its centre), not the one through the line's point: so it is exactly the ray
+// the volume was drawn with at this pixel, and what is gathered in front of the line is the same picture.
+// With F the volume in front of the line and a the line's opacity, the pixel becomes
+//   (1 − a) · pixel + a · (F over the line's colour),
+// which is the volume drawn with the line inside it: wholly covered where F is opaque, untouched where F is empty.
+export const lineFragment = /* glsl */ `
+${marching}
+uniform mat4 uClipToVolume;   // a point of the picture (−1..1) -> the volume's object space
+uniform vec3 uCamVolume;      // the camera, the volume's object space
+uniform vec4 uViewport;       // x, y, width, height in pixels
+in vec3 vObj;
+in vec4 vColour;
+void main() {
+  vec2 ndc = (gl_FragCoord.xy - uViewport.xy) / uViewport.zw * 2.0 - 1.0;
+  vec4 back = uClipToVolume * vec4(ndc, 1.0, 1.0);   // the pixel's point on the far plane
+  vec3 dir = normalize(back.xyz / back.w - uCamVolume);
+  vec4 front = marchRay(uCamVolume, dir, dot(vObj - uCamVolume, dir));
+  fragColor = vec4(front.rgb + (1.0 - front.a) * vColour.rgb, 1.0) * vColour.a;   // premultiplied alpha
 }
 `;
