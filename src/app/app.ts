@@ -16,6 +16,7 @@ import { presetOps, questionView } from '../stats/questions';
 import { deltaOf, noDelta } from '../stats/slide';
 import { createChainCards, slotKinds, type SlotKind } from '../ui/chainCards';
 import { h } from '../ui/dom';
+import { applyTheme, themeFor, type Theme } from '../ui/theme';
 import { createReadingCard } from '../ui/readingCard';
 import { createRunCards } from '../ui/runCards';
 import { createSettingsPanel } from '../ui/settingsPanel';
@@ -421,7 +422,20 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     return c.original;
   }
 
+  // the page's colours follow the colour map (ui/theme.ts)
+  let shownTheme: Theme | null = null;
+  function useTheme(s: ViewState): void {
+    const theme = themeFor(s.colormap, s.colormapReversed);
+    if (theme === shownTheme) return;
+    shownTheme = theme;
+    applyTheme(theme);
+    (viewer.scene.background as THREE.Color).set(theme.bg);
+    scene.setTheme(theme);
+    bento.setTheme(theme.accent, theme.text);
+  }
+
   function refresh(s: ViewState): void {
+    useTheme(s);
     const c = computer.run(s);
     // with the value window on, the overlays (original, δ, and a route whose two operations are "none") are drawn
     // from the source values and windowed in the shader, so the cut between voxels is smooth (as in Unity)

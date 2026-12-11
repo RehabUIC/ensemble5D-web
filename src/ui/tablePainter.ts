@@ -12,6 +12,7 @@
 // The canvas covers the whole table (labels included); EnsembleScene puts it on a plane above the volume.
 import { sampleColormap, type ColormapName } from '../render/colormaps';
 import type { RunOp, TimeOp } from '../stats/ops';
+import { themeFor } from './theme';
 
 export interface TableData {
   M: number;
@@ -96,11 +97,19 @@ const TIME_NAME: Record<TimeOp, string> = {
   frac: 'frac > h',
 };
 
-// colours (Unity's values)
-const PANEL = [9, 10, 15]; // 0.035, 0.04, 0.06
+// colours (Unity's values; the panel and the text follow the theme: set at the start of each paint)
+let PANEL = [9, 10, 15]; // 0.035, 0.04, 0.06
 const EMPTY = [56, 69, 94]; // 0.22, 0.27, 0.37
-const AXIS = 'rgb(235,237,245)';
-const DIM = 'rgb(184,194,214)';
+let INK = [235, 237, 245];
+let AXIS = 'rgb(235,237,245)';
+let DIM = 'rgb(184,194,214)';
+function useTheme(name: ColormapName, reversed: boolean): void {
+  const t = themeFor(name, reversed);
+  PANEL = t.panelRgb;
+  INK = t.textRgb;
+  AXIS = `rgb(${INK.join(',')})`;
+  DIM = `rgb(${t.quietRgb.join(',')})`;
+}
 const MF_COL = 'rgb(107,194,255)';
 const TF_COL = 'rgb(255,158,66)';
 const VIOLET = 'rgb(199,133,255)';
@@ -188,6 +197,7 @@ export class TablePainter {
 
   paint(d: TableData): void {
     map = { name: d.colormap, reversed: d.colormapReversed };
+    useTheme(d.colormap, d.colormapReversed);
     const L = (this.layout = tableLayout(d.W, d.wallH, d.M, d.T));
     const cw = Math.ceil((L.xMax - L.xMin) * K);
     const chh = Math.ceil((L.yMax - L.yMin) * K);
@@ -364,7 +374,7 @@ export class TablePainter {
     };
     bar(0, d.mf, MF_COL);
     bar(1, d.tf, TF_COL);
-    g.strokeStyle = 'rgba(235,237,245,0.95)';
+    g.strokeStyle = rgba(INK, 0.95);
     g.lineWidth = 0.0025 * K;
     g.beginPath();
     g.moveTo(X(L.scaleX), Y(0));
@@ -385,7 +395,7 @@ export class TablePainter {
         d.runNames[e],
         -W / 2 - pad,
         WH * (1 - (e + 0.5) / M),
-        d.runOn[e] ? AXIS : 'rgba(235,237,245,0.4)',
+        d.runOn[e] ? AXIS : rgba(INK, 0.4),
         13,
         'right',
         'middle',
@@ -482,14 +492,15 @@ export class TablePainter {
       const p2 = W * 0.006;
       frame(-W / 2 - p2, yt - rh, W / 2 + p2, yt, col, w);
     };
-    if (d.rowHover !== d.rowSelected) rowFrame(d.rowHover, 'rgba(255,255,255,0.6)', 0.0022);
-    rowFrame(d.rowSelected, '#ffffff', 0.0045);
+    if (d.rowHover !== d.rowSelected) rowFrame(d.rowHover, rgba(INK, 0.6), 0.0022);
+    rowFrame(d.rowSelected, AXIS, 0.0045);
     this.version++;
   }
 
   /** The raw table (values before the δ slide): the grid alone, a little muted, opaque. */
   paintRaw(d: TableData, out: HTMLCanvasElement): void {
     map = { name: d.colormap, reversed: d.colormapReversed };
+    useTheme(d.colormap, d.colormapReversed);
     const W = d.W;
     const WH = d.wallH;
     const { M, T } = d;

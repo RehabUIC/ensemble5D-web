@@ -23,7 +23,6 @@ const SLOT_GAP_PX = 12; // between two slots
 const GROUP_GAP_PX = 36; // more, before a framed group: the frame's label sits on its top edge
 const FRAME_TOP_PX = 20; // a frame reaches this far above its first slot (under its label) …
 const FRAME_FOOT_PX = 8; // … and this far under its last
-const SMALL_COLOUR = '#7fb2ff';
 
 export interface Slot {
   view: VolumeView;
@@ -68,6 +67,10 @@ export class EnsembleScene {
     this.mainSize = Math.min(MAIN_SIZE, MAIN_HEIGHT / yShare);
     this.main.root.scale.setScalar(this.mainSize);
   }
+  /** the theme's colours: the small volumes' boxes and the floor grid */
+  private smallColour = '#7fb2ff';
+  private gridColour: [number, number, number] = [0.55, 0.65, 0.8];
+  private gridBox: THREE.Vector3 | null = null;
   private readonly glides = new Map<number, { from: number; to: number; t0: number; ms: number }>();
   private turn = new THREE.Quaternion();
 
@@ -113,7 +116,7 @@ export class EnsembleScene {
   layoutColumn(n: number, size: number, gapAfter: number[], perPx: number): Slot[] {
     this.glides.clear();
     while (this.slots.length < n) {
-      const view = new VolumeView(SMALL_COLOUR, this.palette);
+      const view = new VolumeView(this.smallColour, this.palette);
       const card = new THREE.Object3D();
       view.root.add(card);
       this.chain.add(view.root);
@@ -247,19 +250,29 @@ export class EnsembleScene {
     this.main.root.scale.setScalar(this.mainSize);
   }
 
+  /** The theme's colours (ui/theme.ts): the big volume's box, the small volumes' boxes, the floor grid. */
+  setTheme(t: { accent: string; outline: string; grid: [number, number, number] }): void {
+    this.main.setOutline(t.accent);
+    this.smallColour = t.outline;
+    this.slots.forEach((s) => s.view.setOutline(t.outline));
+    this.gridColour = t.grid;
+    if (this.gridBox) this.setFloorGrid(this.gridBox);
+  }
+
   /** Faint grid under the big volume. It stays level when the volume turns, a fixed depth reference. */
   setFloorGrid(box: THREE.Vector3): void {
+    this.gridBox = box;
     this.floor.clear();
     const half = Math.max(box.x, box.z) * 0.85; // a bit wider than the turning box
     this.floor.position.set(0, -box.y * 0.5 - box.y * 0.08, 0);
     const lines = 8;
     const pts: number[] = [];
     const cols: number[] = [];
-    const c = new THREE.Color(0.55, 0.65, 0.8);
+    const [r, gr, b] = this.gridColour;
     // each line in two halves, faded out at its ends (alpha 0 → 0.28 → 0), as Unity's gradient
-    const push = (a: THREE.Vector3, b: THREE.Vector3, fa: number, fb: number) => {
-      pts.push(a.x, a.y, a.z, b.x, b.y, b.z);
-      cols.push(c.r * fa, c.g * fa, c.b * fa, c.r * fb, c.g * fb, c.b * fb);
+    const push = (p: THREE.Vector3, q: THREE.Vector3, fa: number, fb: number) => {
+      pts.push(p.x, p.y, p.z, q.x, q.y, q.z);
+      cols.push(r, gr, b, fa, r, gr, b, fb);
     };
     for (let k = 0; k <= lines; k++) {
       const v = -half + (2 * half * k) / lines;
@@ -271,12 +284,11 @@ export class EnsembleScene {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    // additive: a darker colour reads as a fainter line on the dark background
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 4));
+    // the fade is in the colours' alpha, so the grid reads on a dark and on a light background
     const m = new THREE.LineBasicMaterial({
       vertexColors: true,
       transparent: true,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.floor.add(new THREE.LineSegments(g, m));

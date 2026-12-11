@@ -1,9 +1,13 @@
-/* style.css — the look of the page: dark panels, bold high-contrast text, yellow for what is selected,
-   like the Unity viewer. Sizes are in CSS pixels; everything stays crisp at any zoom. */
+/* style.css — the look of the page: panels, bold high-contrast text, one accent colour for what is selected.
+   Sizes are in CSS pixels; everything stays crisp at any zoom.
+   The colours below are the start values (the Viridis theme): ui/theme.ts sets them again from the colour map in
+   use, so the background sits at the map's low end and the accent is a hue the map does not use. */
 :root {
   --bg: #1d1f24;
   --panel: rgba(18, 19, 23, 0.92);
   --panel-solid: #121317;
+  --card: rgba(12, 13, 18, 0.94); /* cards and strips that stand on the picture */
+  --halo: #000; /* behind a label that stands on the picture */
   --field: #21242d;
   --edge: #3a3f4c;
   --btn: #1a1f2e;
@@ -184,7 +188,7 @@ input {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  border: 1.5px solid #0a0b10;
+  border: 1.5px solid var(--panel-solid);
 }
 
 /* ------------------------------------------------------------------ timeline (bottom) */
@@ -210,7 +214,7 @@ input {
   position: relative;
   display: flex;
   height: 22px;
-  background: rgba(10, 11, 16, 0.92);
+  background: var(--card);
   border-radius: 4px;
   cursor: pointer;
   touch-action: none;
@@ -226,7 +230,7 @@ input {
   background: var(--accent);
 }
 .time-card.now {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--text);
   outline-offset: -1px;
 }
 .time-card .tick {
@@ -301,7 +305,7 @@ input {
   top: 9px;
   height: 4px;
   border-radius: 2px;
-  background: #555;
+  background: var(--dim);
 }
 .range2 .range-fill {
   position: absolute;
@@ -336,7 +340,7 @@ input {
   margin-top: 3px;
   border-radius: 50%;
   background: var(--accent);
-  border: 2px solid #fff;
+  border: 2px solid var(--text);
   cursor: pointer;
 }
 .range2 input[type='range']::-moz-range-thumb {
@@ -345,7 +349,7 @@ input {
   height: 12px;
   border-radius: 50%;
   background: var(--accent);
-  border: 2px solid #fff;
+  border: 2px solid var(--text);
   cursor: pointer;
 }
 .opt.check {
@@ -391,7 +395,7 @@ input {
 
 /* ------------------------------------------------------------------ cards on the 3D view */
 .card {
-  background: rgba(12, 13, 18, 0.94);
+  background: var(--card);
   border: 1.5px solid var(--edge);
   border-radius: 7px;
   padding: 4px 8px;
@@ -461,10 +465,10 @@ input {
   cursor: pointer;
 }
 .frame-label.chosen {
-  color: #111;
+  color: var(--accent-text);
   background: var(--accent);
   border-radius: 6px;
-  box-shadow: 0 0 14px rgba(255, 209, 77, 0.7);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 .frame-label.dimmed {
   color: var(--dim);
@@ -476,7 +480,7 @@ input {
 .core-label {
   font-weight: 800;
   font-size: 15px;
-  text-shadow: 0 1px 3px #000;
+  text-shadow: 0 1px 3px var(--halo);
   cursor: pointer;
   padding-bottom: 2px;
 }
@@ -488,7 +492,7 @@ input {
 .dockwin {
   position: fixed;
   z-index: 8;
-  background: rgba(9, 10, 15, 0.97);
+  background: var(--card);
   border: 2px solid var(--wc, var(--accent));
   padding: 0 6px 6px;
   box-sizing: border-box;
@@ -718,15 +722,15 @@ input {
   font-weight: 800;
   font-size: 15px;
   white-space: pre;
-  text-shadow: 0 1px 3px #000;
+  text-shadow: 0 1px 3px var(--halo);
   pointer-events: none;
 }
 .bento-label .quiet {
-  color: #b3bcc8;
+  color: var(--quiet);
   font-size: 13px;
 }
 .bento-label.chosen {
-  color: #ffed8c;
+  color: var(--accent);
 }
 
 /* ------------------------------------------------------------------ the look: transfer function */
@@ -857,7 +861,7 @@ input {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   white-space: nowrap;
-  text-shadow: 0 1px 3px #000;
+  text-shadow: 0 1px 3px var(--halo);
   pointer-events: none;
 }
 

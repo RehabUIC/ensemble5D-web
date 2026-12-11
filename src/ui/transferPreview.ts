@@ -6,6 +6,7 @@ import { LUT_SIZE, colormapBytes } from '../render/colormaps';
 import { opacityShape } from '../render/transfer';
 import type { Control } from './controls';
 import { h } from './dom';
+import { themeFor } from './theme';
 
 /** What the big volume shows, and the scale it is drawn on. */
 export interface ScaleData {
@@ -96,7 +97,8 @@ export function transferPreview(): Control & { setData: (d: ScaleData) => void }
     const g = canvas.getContext('2d')!;
     const plotH = H - BAR - 6;
     g.clearRect(0, 0, W, H);
-    g.fillStyle = '#16181f';
+    const theme = themeFor(s.colormap, s.colormapReversed);
+    g.fillStyle = theme.field;
     g.fillRect(0, 0, W, plotH);
 
     // the values: bars on a logarithmic scale, each in its own colour
@@ -111,7 +113,7 @@ export function transferPreview(): Control & { setData: (d: ScaleData) => void }
     }
 
     g.lineWidth = 3;
-    g.strokeStyle = '#f6f7fb';
+    g.strokeStyle = theme.text;
     g.beginPath();
     if (s.style === 'iso' || s.style === 'shells') {
       // the iso level

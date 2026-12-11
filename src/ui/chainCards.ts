@@ -11,6 +11,7 @@ import { litRuns, litSteps, questionMode, type GapView, type ViewState } from '.
 import type { EnsembleScene } from '../render/ensembleScene';
 import { RUN_MENU, RUN_MENU_ANALYTICAL, TIME_MENU, type RunOp, type TimeOp } from '../stats/ops';
 import { h, select, setSelect } from './dom';
+import { themeFor } from './theme';
 
 export type SlotKind =
   'original' | 'runs' | 'time' | 'mfRuns' | 'mfTime' | 'tfTime' | 'tfRuns';
@@ -367,9 +368,10 @@ export function createChainCards(
      */
     update(s: ViewState, perPx: number) {
       const kinds = slotKinds(s);
+      const theme = themeFor(s.colormap, s.colormapReversed); // the frames take its colours
       const preset = !s.analytical && s.question >= 0;
       const key =
-        [kinds.join(','), s.statSize, preset ? `q${s.question}` : s.analytical, perPx.toFixed(5)].join('|');
+        [kinds.join(','), s.statSize, preset ? `q${s.question}` : s.analytical, perPx.toFixed(5), theme.accent, theme.tf].join('|');
       const swapped =
         !questionMode(s) && s.showStats && lastTimeFirst !== null && lastTimeFirst !== s.timeFirst;
       lastTimeFirst = s.timeFirst;
@@ -399,7 +401,7 @@ export function createChainCards(
               {
                 from: 1,
                 to: 2,
-                colour: '#ff9f43',
+                colour: theme.tf,
                 el: frameLabel(
                   'TIME FIRST',
                   () => store.set({ gapView: 'tf' }),
@@ -412,7 +414,7 @@ export function createChainCards(
               {
                 from: 3,
                 to: 4,
-                colour: '#4fb3ff',
+                colour: theme.mf,
                 el: frameLabel(
                   'MEMBER FIRST',
                   () => store.set({ gapView: 'mf' }),
@@ -428,7 +430,7 @@ export function createChainCards(
                 {
                   from: 1,
                   to: 2,
-                  colour: '#f0a830',
+                  colour: theme.accent,
                   el: frameLabel(
                     s.qMemberFirst ? 'MEMBER FIRST' : 'TIME FIRST',
                     () => {},
@@ -442,7 +444,7 @@ export function createChainCards(
                   {
                     from: 1,
                     to: 2,
-                    colour: '#f0a830',
+                    colour: theme.accent,
                     el: frameLabel(
                       s.timeFirst ? 'TIME FIRST' : 'MEMBER FIRST',
                       showRoute,
@@ -480,11 +482,11 @@ export function createChainCards(
       updaters.forEach((u) => u(s));
       // the analytical view: the chosen route's frame is lit yellow, the other dimmed (TF − MF: both in their colours)
       if (s.analytical) {
-        const lit = '#ffd14d';
-        const dim = '#4a5063';
+        const lit = theme.accent;
+        const dim = theme.dim;
         scene.setFrameColours([
-          s.gapView === 'tf' ? lit : s.gapView === 'mf' ? dim : '#ff9f43',
-          s.gapView === 'mf' ? lit : s.gapView === 'tf' ? dim : '#4fb3ff',
+          s.gapView === 'tf' ? lit : s.gapView === 'mf' ? dim : theme.tf,
+          s.gapView === 'mf' ? lit : s.gapView === 'tf' ? dim : theme.mf,
         ]);
       }
     },

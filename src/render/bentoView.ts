@@ -30,6 +30,16 @@ const BOTTOM_MARGIN = 0.2;
 export class BentoView {
   readonly group = new THREE.Group();
   private readonly cells: Cell[] = [];
+  private colours = { accent: '#ffd94d', text: '#ffffff' };
+
+  /** The theme's colours (ui/theme.ts): the boxes and the frame round the hovered / chosen cell. */
+  setTheme(accent: string, text: string): void {
+    this.colours = { accent, text };
+    this.cells.forEach((c) => {
+      c.view.setOutline(accent);
+      (c.frame.material as THREE.LineBasicMaterial).color.set(text);
+    });
+  }
   hover = -1;
   selected = -1;
 
@@ -177,7 +187,7 @@ export class BentoView {
 
   private makeCell(): Cell {
     const root = new THREE.Group();
-    const view = new VolumeView('#ffd94d', this.palette);
+    const view = new VolumeView(this.colours.accent, this.palette);
     root.add(view.root);
     const el = document.createElement('div');
     el.className = 'bento-label';
@@ -185,7 +195,7 @@ export class BentoView {
     root.add(label);
     const frame = new THREE.LineLoop(
       new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true }),
+      new THREE.LineBasicMaterial({ color: this.colours.text, transparent: true }),
     );
     root.add(frame);
     this.group.add(root);
