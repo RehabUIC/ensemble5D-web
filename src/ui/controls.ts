@@ -140,3 +140,41 @@ export function note(text: (s: ViewState) => string): Control {
 export function custom(el: HTMLElement, sync: (s: ViewState) => void = () => {}): Control {
   return { el, sync };
 }
+
+/** A dropdown: one option is chosen; options with `disabled` show but cannot be chosen. */
+export function dropdown(
+  label: string,
+  items: { value: string; label: string; disabled?: boolean }[],
+  get: (s: ViewState) => string,
+  set: (v: string) => void,
+): Control {
+  const sel = h(
+    'select',
+    { class: 'dd' },
+    ...items.map((it) => {
+      const o = h('option', { value: it.value }, it.label);
+      o.disabled = !!it.disabled;
+      return o;
+    }),
+  );
+  sel.addEventListener('change', () => set(sel.value));
+  return {
+    el: h('label', { class: 'opt' }, h('span', { class: 'lbl' }, label), sel),
+    sync(s) {
+      if (document.activeElement !== sel) sel.value = get(s);
+    },
+  };
+}
+
+/** Rows shown only while `when` is true. */
+export function group(when: (s: ViewState) => boolean, rows: Control[]): Control {
+  const el = h('div', { class: 'group' }, ...rows.map((r) => r.el));
+  return {
+    el,
+    sync(s) {
+      const on = when(s);
+      el.style.display = on ? '' : 'none';
+      if (on) rows.forEach((r) => r.sync(s));
+    },
+  };
+}

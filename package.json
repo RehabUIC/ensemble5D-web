@@ -23,6 +23,7 @@
     "vitest": "^3.0.0"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^1.4.0",
     "three": "^0.187.0"
   }
 }

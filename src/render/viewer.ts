@@ -3,6 +3,7 @@
 // the frame loop = Update(). The camera stays put (as in the Unity app); the volumes turn and move.
 import * as THREE from 'three';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { HeadCave } from './headcave';
 
 export interface Viewer {
   scene: THREE.Scene;
@@ -10,6 +11,10 @@ export interface Viewer {
   renderer: THREE.WebGLRenderer;
   /** the element that receives mouse input (the canvas) */
   canvas: HTMLCanvasElement;
+  /** HeadCAVE mode: head-coupled perspective and row-interleaved stereo */
+  headcave: HeadCave;
+  /** where the camera stands when the head is not tracked */
+  home: THREE.Vector3;
   /** functions run every frame, before drawing */
   onFrame: Set<(dt: number) => void>;
   /** functions run when the view changes size */
@@ -28,6 +33,8 @@ export function createViewer(container: HTMLElement): Viewer {
   const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
   camera.position.set(0, 0.05, 2.6);
   camera.lookAt(0, 0.05, 0);
+  const home = camera.position.clone();
+  const headcave = new HeadCave(camera, new THREE.Vector3(0, 0.05, 0));
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(window.devicePixelRatio);
@@ -61,8 +68,10 @@ export function createViewer(container: HTMLElement): Viewer {
   renderer.setAnimationLoop((now) => {
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
+    // the camera follows the head first, so picking and labels this frame use the same view
+    headcave.pose(camera, container.clientWidth);
     onFrame.forEach((fn) => fn(dt));
-    renderer.render(scene, camera);
+    if (!headcave.draw(renderer, scene, camera)) renderer.render(scene, camera);
     labels.render(scene, camera);
   });
 
@@ -80,6 +89,8 @@ export function createViewer(container: HTMLElement): Viewer {
     scene,
     camera,
     renderer,
+    headcave,
+    home,
     canvas: renderer.domElement,
     onFrame,
     onResize,

@@ -110,6 +110,14 @@ export interface ViewState {
   rawTableHeight: number;
   /** how see-through the aligned table is while the raw table stands behind it (0 = solid) */
   newTableTransparency: number;
+  // --- view mode (Settings, top): Desktop, HeadCAVE (head tracking, stereo), VR (later)
+  viewMode: 'desktop' | 'headcave' | 'vr';
+  headTracking: boolean;
+  stereo: boolean;
+  /** distance between the eyes for stereo, millimetres */
+  eyeDistance: number;
+  /** what the head tracker is doing, in words */
+  headStatus: string;
   // --- panels
   settingsOpen: boolean;
   settingsTab: 'settings' | 'analysis' | 'data';
@@ -182,6 +190,11 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     rawTableDepth: 0.22,
     rawTableHeight: 18,
     newTableTransparency: 0,
+    viewMode: 'desktop',
+    headTracking: false,
+    stereo: false,
+    eyeDistance: 64,
+    headStatus: 'Head tracking off',
     settingsOpen: true,
     settingsTab: 'settings',
   };

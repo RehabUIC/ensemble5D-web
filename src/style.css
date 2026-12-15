@@ -746,3 +746,9 @@ input {
 .bento-label.chosen {
   color: #ffed8c;
 }
+/* View mode dropdown: full width, big enough to read */
+.opt select.dd {
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 14px;
+}

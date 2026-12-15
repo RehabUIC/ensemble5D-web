@@ -6,6 +6,7 @@ import { EnsembleScene } from '../render/ensembleScene';
 import { drawArrows, drawCores } from '../render/markers';
 import { BentoView } from '../render/bentoView';
 import { worldRay } from '../render/rays';
+import { HeadTracker } from '../render/headTracker';
 import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
 import { centroid } from '../stats/centroid';
@@ -349,6 +350,29 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       store.set({ question: -1 });
   });
 
+  // ---- HeadCAVE mode: the head tracker (webcam) and the stereo settings follow the View mode rows
+  const tracker = new HeadTracker();
+  tracker.onStatus = (text) => store.set({ headStatus: text });
+  const syncHeadcave = () => {
+    const s = store.get();
+    const hc = viewer.headcave;
+    hc.on = s.viewMode === 'headcave';
+    hc.stereo = s.stereo;
+    hc.eyeMM = s.eyeDistance;
+    const track = hc.on && s.headTracking;
+    if (track && tracker.status === 'Head tracking off') void tracker.start();
+    if (!track && tracker.status !== 'Head tracking off') tracker.stop();
+  };
+  store.subscribe(syncHeadcave);
+  syncHeadcave();
+  viewer.onFrame.add((dt) => {
+    tracker.screenHeightM = (viewer.canvas.clientHeight * 0.0254) / 96;
+    tracker.update(dt);
+    viewer.headcave.head = viewer.headcave.on ? tracker.head : null;
+    // the view moves with the head: labels and tables follow every frame
+    if (viewer.headcave.head) pending = true;
+  });
+
   // ---- one refresh per frame at most
   let pending = true;
   let lastFrame = performance.now();
@@ -572,8 +596,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     look: (st: Stage) => Parameters<typeof scene.main.setLook>[0],
   ): void {
     const r = viewer.renderer.domElement;
-    const visH =
-      2 * viewer.camera.position.z * Math.tan(THREE.MathUtils.degToRad(viewer.camera.fov / 2));
+    const visH = 2 * viewer.home.z * Math.tan(THREE.MathUtils.degToRad(viewer.camera.fov / 2));
     const inset = s.settingsOpen ? 332 : 0;
     const W = (visH * Math.max(r.clientWidth - inset, 100)) / Math.max(r.clientHeight, 1);
     const longest = Math.max(ens.X, ens.Y, ens.Z);

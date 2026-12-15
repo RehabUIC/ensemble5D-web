@@ -6,7 +6,18 @@ import type { Ensemble } from '../data/ensemble';
 import { DATASETS } from '../data/loadEnsemble';
 import type { Questions } from '../stats/questions';
 import { analysisTab, type AnalysisActions } from './analysisTab';
-import { check, choices, custom, rangeSlider, section, slider, type Control } from './controls';
+import {
+  check,
+  choices,
+  custom,
+  dropdown,
+  group,
+  note,
+  rangeSlider,
+  section,
+  slider,
+  type Control,
+} from './controls';
 import { h } from './dom';
 
 export interface PanelActions extends AnalysisActions {
@@ -93,6 +104,27 @@ export function createSettingsPanel(
   };
 
   const settingsTab: Control[] = [
+    // VIEW MODE: Desktop (this screen as it is), HeadCAVE (head tracking and passive stereo), VR (later)
+    section('View mode'),
+    dropdown(
+      'View mode',
+      [
+        { value: 'desktop', label: 'Desktop' },
+        { value: 'headcave', label: 'HeadCAVE' },
+        { value: 'vr', label: 'VR (coming later)', disabled: true },
+      ],
+      (s) => s.viewMode,
+      (v) => store.set({ viewMode: v as ViewState['viewMode'] }),
+    ),
+    group(
+      (s) => s.viewMode === 'headcave',
+      [
+        check(store, 'headTracking', 'Head tracking (webcam)'),
+        note((s) => s.headStatus),
+        check(store, 'stereo', 'Stereo (row-interleaved, for passive 3D monitors)'),
+        slider(store, 'eyeDistance', (v) => `Eye distance ${Math.round(v)} mm`, 0, 64, 1),
+      ],
+    ),
     section('Statistic volumes'),
     check(store, 'showStats', 'Over Runs / Over Time volumes'),
     slider(store, 'statSize', (v) => `Their size ${pct(v)} of the main volume`, 0.2, 1, 0.01),
