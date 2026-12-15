@@ -1,21 +1,29 @@
-// headcave.ts — HeadCAVE mode on one screen: head-coupled perspective and passive (row-interleaved) stereo,
-// as the Unity HeadCAVE does on its three monitors (OffAxisProjection + RowInterleave3).
+// headcave.ts — HeadCAVE mode: head-coupled perspective and passive (row-interleaved) stereo, as the Unity
+// HeadCAVE does on its three monitors (OffAxisProjection + RowInterleave3).
 //
-// The screen is a window: its rectangle is the part of the scene the normal camera shows at the distance of
-// the volume. Each eye looks through that same rectangle from where it is (off-axis projection), so when the
-// head moves the picture shifts as through a real window, and the volume stays put on the screen plane.
+// The room: three screen rectangles, like the real monitors. The centre one is the part of the scene the
+// normal camera shows at the distance of the volume; the left and right ones are hinged at its edges and
+// turned toward the viewer by `angle` degrees (50.9 = 129.1° between monitors, as LeftPivot / RightPivot).
+// A tab shows one of them (`monitor`). Each eye looks through that rectangle from where it is (off-axis
+// projection), so when the head moves the picture shifts as through a real window.
 // Stereo draws the scene once per eye; even pixel rows show the left eye, odd rows the right eye, which is how
 // passive 3D monitors with polarised glasses split the two pictures.
 import * as THREE from 'three';
 
 const CSS_PX_M = 0.0254 / 96; // one CSS pixel is 1/96 inch
 
+export type Monitor = 'center' | 'left' | 'right';
+
 export class HeadCave {
   on = false;
   stereo = false;
   /** distance between the eyes, millimetres */
   eyeMM = 64;
-  /** the head in meters from the screen's middle (x right, y up, z toward the viewer), or null */
+  /** which monitor this tab shows */
+  monitor: Monitor = 'center';
+  /** how far the side monitors are turned toward the viewer, degrees (0 = flat) */
+  angle = 50.9;
+  /** the head in meters from the centre screen's middle (x right, y up, z toward the viewer), or null */
   head: THREE.Vector3 | null = null;
 
   private readonly home = new THREE.Vector3();
@@ -24,13 +32,12 @@ export class HeadCave {
   private posed = false;
   private readonly eyes = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
   private targets: THREE.WebGLRenderTarget[] = [];
-  private readonly quad: THREE.Mesh;
   private readonly quadScene = new THREE.Scene();
   private readonly quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly material: THREE.ShaderMaterial;
   private readonly size = new THREE.Vector2();
 
-  /** `target`: the point the camera looks at, on the screen plane */
+  /** `target`: the point the camera looks at, on the centre screen */
   constructor(camera: THREE.PerspectiveCamera, target: THREE.Vector3) {
     this.home.copy(camera.position);
     this.homeQuat.copy(camera.quaternion);
@@ -48,81 +55,90 @@ export class HeadCave {
       depthTest: false,
       depthWrite: false,
     });
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
-    this.quad.frustumCulled = false;
-    this.quadScene.add(this.quad);
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
+    quad.frustumCulled = false;
+    this.quadScene.add(quad);
+  }
+
+  /** half width and height of the centre screen at the volume's distance (scene units) */
+  private half(camera: THREE.PerspectiveCamera): { w: number; h: number } {
+    const h = this.distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    return { w: h * camera.aspect, h };
   }
 
   /** scene units per meter: the screen's width in the scene over its width on the desk */
   private unitsPerMeter(camera: THREE.PerspectiveCamera, cssWidth: number): number {
-    const r = this.screenRect(camera);
-    return (2 * r.halfW) / Math.max(cssWidth * CSS_PX_M, 1e-3);
+    return (2 * this.half(camera).w) / Math.max(cssWidth * CSS_PX_M, 1e-3);
   }
 
-  /** the screen rectangle in camera space at the screen distance (follows fov, aspect and the panel offset) */
-  private screenRect(camera: THREE.PerspectiveCamera) {
-    const n = camera.near;
-    let top = (n * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / camera.zoom;
-    let height = 2 * top;
-    let width = camera.aspect * height;
-    let left = -width / 2;
-    const v = camera.view;
-    if (v && v.enabled) {
-      left += (v.offsetX * width) / v.fullWidth;
-      top -= (v.offsetY * height) / v.fullHeight;
-      width *= v.width / v.fullWidth;
-      height *= v.height / v.fullHeight;
+  /** this tab's monitor: bottom-left, bottom-right and top-left corners, in home-camera space */
+  private corners(camera: THREE.PerspectiveCamera): [THREE.Vector3, THREE.Vector3, THREE.Vector3] {
+    const { w, h } = this.half(camera);
+    const D = this.distance;
+    const a = THREE.MathUtils.degToRad(this.angle);
+    const up = new THREE.Vector3(0, 2 * h, 0);
+    if (this.monitor === 'right') {
+      const pa = new THREE.Vector3(w, -h, -D); // the hinge
+      const pb = pa
+        .clone()
+        .add(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(2 * w));
+      return [pa, pb, pa.clone().add(up)];
     }
-    const k = this.distance / n;
-    return {
-      cx: (left + width / 2) * k,
-      cy: (top - height / 2) * k,
-      halfW: (width / 2) * k,
-      halfH: (height / 2) * k,
-    };
+    if (this.monitor === 'left') {
+      const pb = new THREE.Vector3(-w, -h, -D); // the hinge
+      const pa = pb
+        .clone()
+        .add(new THREE.Vector3(-Math.cos(a), 0, Math.sin(a)).multiplyScalar(2 * w));
+      return [pa, pb, pa.clone().add(up)];
+    }
+    const pa = new THREE.Vector3(-w, -h, -D);
+    return [pa, new THREE.Vector3(w, -h, -D), pa.clone().add(up)];
   }
 
-  /** an eye at `e` (camera space, home camera = origin) looking through the screen: pose + off-axis frustum */
+  /** a camera at eye `e` (home-camera space) looking through this tab's monitor (Kooima's off-axis frustum) */
   private place(
     cam: THREE.PerspectiveCamera,
     base: THREE.PerspectiveCamera,
     e: THREE.Vector3,
   ): void {
-    const r = this.screenRect(base);
-    const d = Math.max(this.distance + e.z, 1e-3);
+    const [pa, pb, pc] = this.corners(base);
+    const vr = pb.clone().sub(pa).normalize();
+    const vu = pc.clone().sub(pa).normalize();
+    const vn = new THREE.Vector3().crossVectors(vr, vu).normalize(); // toward the viewer
+    const va = pa.clone().sub(e);
+    const vb = pb.clone().sub(e);
+    const vc = pc.clone().sub(e);
+    const d = Math.max(-va.dot(vn), 1e-3); // eye to the screen plane
     const n = base.near;
-    const s = n / d;
+    const k = n / d;
     cam.near = n;
     cam.far = base.far;
-    cam.position.copy(e).applyQuaternion(this.homeQuat).add(this.home);
-    cam.quaternion.copy(this.homeQuat);
     cam.projectionMatrix.makePerspective(
-      (r.cx - r.halfW - e.x) * s,
-      (r.cx + r.halfW - e.x) * s,
-      (r.cy + r.halfH - e.y) * s,
-      (r.cy - r.halfH - e.y) * s,
+      vr.dot(va) * k,
+      vr.dot(vb) * k,
+      vu.dot(vc) * k,
+      vu.dot(va) * k,
       n,
       base.far,
     );
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    // the camera faces the screen square-on: its axes are the screen's
+    const basis = new THREE.Matrix4().makeBasis(vr, vu, vn);
+    cam.quaternion.setFromRotationMatrix(basis).premultiply(this.homeQuat);
+    cam.position.copy(e).applyQuaternion(this.homeQuat).add(this.home);
     cam.updateMatrixWorld(true);
   }
 
-  /** where the eyes' middle is, in camera space (home camera = origin) */
+  /** where the eyes' middle is, in home-camera space */
   private centre(camera: THREE.PerspectiveCamera, cssWidth: number): THREE.Vector3 {
     if (!this.head) return new THREE.Vector3();
     const u = this.unitsPerMeter(camera, cssWidth);
-    const r = this.screenRect(camera);
-    return new THREE.Vector3(
-      r.cx + this.head.x * u,
-      r.cy + this.head.y * u,
-      -this.distance + this.head.z * u,
-    );
+    return new THREE.Vector3(this.head.x * u, this.head.y * u, -this.distance + this.head.z * u);
   }
 
-  /** every frame, before picking: put the main camera at the head (or back home when off) */
+  /** every frame, before picking: put the main camera at the head and on this monitor (or back home) */
   pose(camera: THREE.PerspectiveCamera, cssWidth: number): void {
-    if (!this.on || !this.head) {
+    if (!this.on || (!this.head && this.monitor === 'center')) {
       if (this.posed) {
         camera.position.copy(this.home);
         camera.quaternion.copy(this.homeQuat);
@@ -144,7 +160,6 @@ export class HeadCave {
   ): boolean {
     if (!this.on || !this.stereo) return false;
     const cssWidth = renderer.domElement.clientWidth;
-    // the camera may already sit at the head (pose); measure the eyes from the home camera's screen
     const c = this.centre(camera, cssWidth);
     const half = ((this.eyeMM / 1000) * this.unitsPerMeter(camera, cssWidth)) / 2;
     renderer.getDrawingBufferSize(this.size);

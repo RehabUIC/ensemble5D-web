@@ -112,6 +112,10 @@ export interface ViewState {
   newTableTransparency: number;
   // --- view mode (Settings, top): Desktop, HeadCAVE (head tracking, stereo), VR (later)
   viewMode: 'desktop' | 'headcave' | 'vr';
+  /** HeadCAVE: the monitor this tab shows (one tab per monitor) */
+  monitor: 'center' | 'left' | 'right';
+  /** HeadCAVE: how far the side monitors turn toward the viewer, degrees (0 = flat; 50.9 = 129.1° between) */
+  monitorAngle: number;
   headTracking: boolean;
   stereo: boolean;
   /** distance between the eyes for stereo, millimetres */
@@ -191,6 +195,8 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     rawTableHeight: 18,
     newTableTransparency: 0,
     viewMode: 'desktop',
+    monitor: 'center',
+    monitorAngle: 50.9,
     headTracking: false,
     stereo: false,
     eyeDistance: 64,

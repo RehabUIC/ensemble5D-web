@@ -7,6 +7,7 @@ import { drawArrows, drawCores } from '../render/markers';
 import { BentoView } from '../render/bentoView';
 import { worldRay } from '../render/rays';
 import { HeadTracker } from '../render/headTracker';
+import { createTabSync } from './tabSync';
 import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
 import { centroid } from '../stats/centroid';
@@ -353,13 +354,53 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   // ---- HeadCAVE mode: the head tracker (webcam) and the stereo settings follow the View mode rows
   const tracker = new HeadTracker();
   tracker.onStatus = (text) => store.set({ headStatus: text });
+  // one tab per monitor: ?mode=headcave&monitor=left opens a tab straight on its monitor (and F5 keeps it)
+  {
+    const q = new URL(window.location.href).searchParams;
+    const mon = q.get('monitor');
+    if (q.get('mode') === 'headcave') store.set({ viewMode: 'headcave' });
+    if (mon === 'left' || mon === 'right' || mon === 'center') store.set({ monitor: mon });
+  }
+  const sideSelect = h(
+    'select',
+    { class: 'dd', title: 'The monitor this tab shows' },
+    h('option', { value: 'center' }, 'Center monitor'),
+    h('option', { value: 'left' }, 'Left monitor'),
+    h('option', { value: 'right' }, 'Right monitor'),
+  );
+  sideSelect.addEventListener('change', () =>
+    store.set({ monitor: sideSelect.value as ViewState['monitor'] }),
+  );
+  root.append(h('div', { class: 'side-chip' }, sideSelect));
+  const tabs = createTabSync(
+    store,
+    datasetId,
+    { root: scene.main.root, offset: scene.mainOffset },
+    () => store.get().viewMode === 'headcave',
+  );
   const syncHeadcave = () => {
     const s = store.get();
     const hc = viewer.headcave;
     hc.on = s.viewMode === 'headcave';
+    hc.monitor = s.monitor;
+    hc.angle = s.monitorAngle;
     hc.stereo = s.stereo;
     hc.eyeMM = s.eyeDistance;
-    const track = hc.on && s.headTracking;
+    const side = hc.on && s.monitor !== 'center';
+    // the side monitors show only the 3D view: the panels and buttons stay on the Center tab
+    root.classList.toggle('side-monitor', side);
+    sideSelect.value = s.monitor;
+    const u = new URL(window.location.href);
+    if (hc.on) {
+      u.searchParams.set('mode', 'headcave');
+      u.searchParams.set('monitor', s.monitor);
+    } else {
+      u.searchParams.delete('mode');
+      u.searchParams.delete('monitor');
+    }
+    if (u.href !== window.location.href) history.replaceState(null, '', u);
+    // the webcam runs on the Center tab only; it sends the head to the others
+    const track = hc.on && s.headTracking && s.monitor === 'center';
     if (track && tracker.status === 'Head tracking off') void tracker.start();
     if (!track && tracker.status !== 'Head tracking off') tracker.stop();
   };
@@ -368,7 +409,10 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   viewer.onFrame.add((dt) => {
     tracker.screenHeightM = (viewer.canvas.clientHeight * 0.0254) / 96;
     tracker.update(dt);
-    viewer.headcave.head = viewer.headcave.on ? tracker.head : null;
+    const hc = viewer.headcave;
+    const centre = hc.monitor === 'center';
+    hc.head = !hc.on ? null : centre ? tracker.head : tabs.remoteHead;
+    tabs.tick(centre ? tracker.head : undefined);
     // the view moves with the head: labels and tables follow every frame
     if (viewer.headcave.head) pending = true;
   });
@@ -655,7 +699,8 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
 
   function layoutPanels(s: ViewState): void {
     const right = s.settingsOpen ? 344 : 12;
-    viewer.setRightInset(s.settingsOpen ? 332 : 0);
+    // HeadCAVE: the picture is the whole monitor (a window into the room), so it is not shifted for the panel
+    viewer.setRightInset(s.settingsOpen && s.viewMode !== 'headcave' ? 332 : 0);
     timeline.setWidth(window.innerWidth - right - 24);
   }
 

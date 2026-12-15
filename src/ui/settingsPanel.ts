@@ -119,6 +119,17 @@ export function createSettingsPanel(
     group(
       (s) => s.viewMode === 'headcave',
       [
+        dropdown(
+          'Monitor (this tab)',
+          [
+            { value: 'center', label: 'Center' },
+            { value: 'left', label: 'Left' },
+            { value: 'right', label: 'Right' },
+          ],
+          (s) => s.monitor,
+          (v) => store.set({ monitor: v as ViewState['monitor'] }),
+        ),
+        slider(store, 'monitorAngle', (v) => `Monitor angle ${v.toFixed(1)}°`, 0, 90, 0.1),
         check(store, 'headTracking', 'Head tracking (webcam)'),
         note((s) => s.headStatus),
         check(store, 'stereo', 'Stereo (row-interleaved, for passive 3D monitors)'),
