@@ -40,6 +40,7 @@ npm run dev
 | -------------------- | ------------------------------------------ |
 | `src/data/`          | Loading a dataset                          |
 | `src/stats/`         | The statistics (pure maths, tested)        |
+| `src/backend/`       | Where the statistics run: GPU or CPU       |
 | `src/render/`        | The 3D view (three.js)                     |
 | `src/ui/`            | Controls and the core table                |
 | `src/app/`           | Wires the parts together                   |
@@ -50,6 +51,23 @@ npm run dev
 1. A control changes the **state** (`src/app/state.ts`, held in a small store).
 2. `src/app/compute.ts` recomputes only what that change touches (results are cached).
 3. The volumes, cards and core tables redraw from the new results, at most once per frame.
+
+### Where the statistics run
+
+The Over Runs / Over Time statistics of whole volumes (both routes) are worked out off the page's own thread.
+When the app loads it checks the computer (`src/backend/statsBackend.ts`):
+
+| Found                                | The statistics run on                                       |
+| ------------------------------------ | ----------------------------------------------------------- |
+| WebGPU in the browser and a GPU      | the GPU, as a compute shader (`src/backend/chainShader.ts`) |
+| no WebGPU, no GPU, or data too large | the CPU's threads, as web workers (the same code as below)  |
+| no worker threads (a page from disk) | the page's own thread (`src/stats/chain.ts`)                |
+
+A back end is used only after it has given the CPU's results on a sample of the data. If the GPU or a thread
+stops while the app runs, the next row takes over and the work is done again. The chip beside the core buttons
+shows which one is in use (hover it for the reason); `?compute=threads` or `?compute=main` in the address picks a
+lower row. The results are the same on every row: the threads' to the last digit, the GPU's to about six digits
+(it works with 32-bit numbers).
 
 ### How a volume is drawn
 

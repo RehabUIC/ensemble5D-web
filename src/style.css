@@ -122,6 +122,32 @@ input {
   font-weight: 800;
   margin-right: 8px;
 }
+/* where the statistics run; the dot shows while they are being worked out */
+.stats-chip {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  border: 1px solid var(--dim);
+  border-radius: 9px;
+  padding: 1px 7px;
+  cursor: help;
+  opacity: 0.8;
+}
+.stats-chip::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s 0.1s;
+}
+.stats-chip.busy::after {
+  opacity: 1;
+}
 .topright {
   position: absolute;
   top: 10px;

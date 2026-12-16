@@ -1,6 +1,7 @@
 // app.ts — wires the parts together: data → settings (store) → statistics (compute) → 3D view and panels.
 // The only file that knows about all the others. When the settings change, `refresh` runs once per frame.
 import * as THREE from 'three';
+import type { Stats } from '../backend/statsBackend';
 import type { Ensemble } from '../data/ensemble';
 import { EnsembleScene } from '../render/ensembleScene';
 import { drawArrows, drawCores } from '../render/markers';
@@ -78,9 +79,10 @@ function firstVoxelOf(ens: Ensemble): [number, number, number] {
   return best;
 }
 
-export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): void {
+export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string, stats: Stats): void {
   const store = createStore<ViewState>(initialState(ens, datasetId));
-  const computer = new Computer(ens);
+  // (a result that arrives later asks for the page to be drawn again)
+  const computer = new Computer(ens, stats, () => (pending = true));
   const aligner = createAligner(ens, store, computer);
 
   // ---- the page
@@ -95,12 +97,21 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     { class: 'btn', title: 'Delete the activated core (click its voxel first)' },
     '🗑 core',
   );
+  // where the statistics run (the GPU or the CPU), and a dot while they are being worked out
+  const statsChip = h('span', { class: 'stats-chip' });
+  const showStatsBackend = () => {
+    statsChip.textContent = stats.kind === 'gpu' ? 'GPU' : 'CPU';
+    statsChip.title = [`Statistics run on: ${stats.label}`, ...stats.notes].join('\n');
+  };
+  stats.onChange = showStatsBackend; // a back end can stop: the next one takes over
+  showStatsBackend();
   const topLeft = h(
     'div',
     { class: 'topleft' },
     h('span', { class: 'title' }, ens.meta.title ?? datasetId),
     addCoreBtn,
     delCoreBtn,
+    statsChip,
   );
   const optionsBtn = h('button', { class: 'btn' }, 'Hide options');
   const iconBtn = (title: string, svg: string, onclick: () => void) => {
@@ -382,6 +393,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     }
     updateSlices(store.get(), dt);
     tables.frame(dt);
+    statsChip.classList.toggle('busy', computer.busy);
   });
   viewer.onResize.add(() => (pending = true)); // the step column is laid out in pixels
 

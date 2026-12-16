@@ -63,6 +63,39 @@ export function makeEnsemble(meta: EnsembleMeta, data: Float32Array): Ensemble {
   return { meta, M, T, X, Y, Z, N3, data, runNames, params };
 }
 
+/**
+ * The same runs and time steps at only the listed voxels (a copy), as an ensemble of its own: a row of
+ * `voxels.length` voxels. What a worker thread gets of the data, and what a back end is checked on.
+ */
+export function pickVoxels(ens: Ensemble, voxels: ArrayLike<number>): Ensemble {
+  const n = voxels.length;
+  const data = new Float32Array(ens.M * ens.T * n);
+  for (let k = 0, at = 0; k < ens.M * ens.T; k++)
+    for (let i = 0; i < n; i++) data[at++] = ens.data[k * ens.N3 + voxels[i]];
+  return makeEnsemble(slabMeta(ens, n), data);
+}
+
+/** The voxels v0 .. v1 − 1 of every run and time step (a copy), as an ensemble of its own. */
+export function sliceVoxels(ens: Ensemble, v0: number, v1: number): Ensemble {
+  const n = v1 - v0;
+  const data = new Float32Array(ens.M * ens.T * n);
+  for (let k = 0; k < ens.M * ens.T; k++)
+    data.set(ens.data.subarray(k * ens.N3 + v0, k * ens.N3 + v1), k * n);
+  return makeEnsemble(slabMeta(ens, n), data);
+}
+
+const slabMeta = (ens: Ensemble, n: number): EnsembleMeta => ({
+  M: ens.M,
+  T: ens.T,
+  X: n,
+  Y: 1,
+  Z: 1,
+  data_min: ens.meta.data_min,
+  data_max: ens.meta.data_max,
+  member_params: ens.params,
+  data_file: '',
+});
+
 /** Where volume (run e, time t) starts in `data`. */
 export const volumeOffset = (ens: Ensemble, e: number, t: number): number =>
   (e * ens.T + t) * ens.N3;
