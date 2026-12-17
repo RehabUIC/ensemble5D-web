@@ -14,13 +14,14 @@ Setup (Anaconda Prompt, once):
 
 Run (camera plugged in):
     conda activate realsense
-    python realsense_head.py                     # camera at the middle of the screen's top edge
-    python realsense_head.py --cam-y 0.20 --tilt 10 --show
+    python realsense_head.py                     # camera at the middle of the screen's bottom edge
+    python realsense_head.py --cam-y -0.20 --tilt -10 --show
 Then in the web viewer: View mode = HeadCAVE, Head tracker = RealSense, tick Head tracking.
 
 Where the camera is: --cam-x / --cam-y / --cam-z = the camera's position from the middle of the screen, meters
-(x right, y up, z toward you). Default: centred, 0.17 m up (the top edge of a ~34 cm tall screen), in the screen's
-plane. --tilt = how far the camera looks down, degrees. Check: sit centred in front of the screen; the printed
+(x right, y up, z toward you). Default: centred, 0.17 m down (the bottom edge of a ~34 cm tall screen), in the
+screen's plane. --tilt = how far the camera looks down, degrees (negative = looks up).
+On top of the screen instead: --cam-y 0.17. Check: sit centred in front of the screen; the printed
 x should be ~0 and y about your eye height above the screen's middle.
 """
 
@@ -237,9 +238,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8765, help="WebSocket port (default 8765)")
     ap.add_argument("--cam-x", type=float, default=0.0, help="camera right of the screen's middle, m")
-    ap.add_argument("--cam-y", type=float, default=0.17, help="camera above the screen's middle, m")
+    ap.add_argument(
+        "--cam-y", type=float, default=-0.17, help="camera above the screen's middle, m (negative = below)"
+    )
     ap.add_argument("--cam-z", type=float, default=0.0, help="camera in front of the screen, m")
-    ap.add_argument("--tilt", type=float, default=0.0, help="camera looking down, degrees")
+    ap.add_argument("--tilt", type=float, default=0.0, help="camera looking down, degrees (negative = up)")
     ap.add_argument("--show", action="store_true", help="show the camera picture with the found face")
     args = ap.parse_args()
 
