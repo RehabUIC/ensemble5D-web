@@ -151,7 +151,8 @@ export function createSettingsPanel(
     ),
     slider(store, 'solidLevel', (v) => `Solid / surface level ${pct(v)} of the max`, 0.05, 1, 0.01),
     // VALUE MEANS: Presence = the data as scanned; Velocity = how fast the tissue moves there (every volume,
-    // statistic and core table then shows speed), with arrows for the direction
+    // statistic and core table then shows speed), with arrows for the direction; Travel = how far it has moved
+    // since the first time step (the most anywhere = brightest)
     section('Value means'),
     choices(
       [
@@ -165,16 +166,18 @@ export function createSettingsPanel(
           onClick: () => store.set({ valueMeans: 'velocity' }),
           isOn: (s: ViewState) => s.valueMeans === 'velocity',
         },
+        {
+          label: 'Travel',
+          onClick: () => store.set({ valueMeans: 'travel' }),
+          isOn: (s: ViewState) => s.valueMeans === 'travel',
+        },
       ],
       'Value means',
     ),
-    group(
-      (s) => s.valueMeans === 'velocity',
-      [
-        check(store, 'showArrows', 'Show arrows (the way the tissue moves)'),
-        note((s) => s.velocityNote),
-      ],
-    ),
+    group((s) => s.valueMeans === 'velocity', [
+      check(store, 'showArrows', 'Show arrows (the way the tissue moves)'),
+    ]),
+    group((s) => s.valueMeans !== 'presence', [note((s) => s.velocityNote)]),
     section('Colour'),
     choices([colour('value', 'Value'), colour('run', 'Run'), colour('time', 'Time')], 'Colour by'),
     slider(store, 'shading', (v) => `Shading ${v.toFixed(2)} (Enhanced)`, 0, 1, 0.01),

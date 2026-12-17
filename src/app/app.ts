@@ -9,6 +9,7 @@ import { worldRay } from '../render/rays';
 import { HeadTracker } from '../render/headTracker';
 import { FlowArrows } from '../render/flowArrows';
 import { loadVelocity, type Velocity } from '../data/loadEnsemble';
+import { travelFromSpeed, type Travel } from '../data/travel';
 import { createTabSync } from './tabSync';
 import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
@@ -367,11 +368,13 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       store.set({ question: -1 });
   });
 
-  // ---- VALUE MEANS: Presence (the data as scanned) or Velocity (how fast the tissue moves, voxel by voxel).
-  // Velocity swaps the values the whole viewer works on for the speeds (scripts/make_velocity.py), loaded the first
-  // time; the alignment is applied to them too. The value window is for CT numbers, so it is off while showing speed.
+  // ---- VALUE MEANS: Presence (the data as scanned), Velocity (how fast the tissue moves, voxel by voxel) or Travel
+  // (how far it has moved since the first time step: the speed added up over time, data/travel.ts).
+  // Velocity / Travel swap the values the whole viewer works on (scripts/make_velocity.py), loaded the first time;
+  // the alignment is applied to them too. The value window is for CT numbers, so it is off while showing them.
   const vmeta = ens.meta.velocity;
   let velocity: Velocity | null = null;
+  let travel: Travel | null = null;
   let loadingVelocity = false;
   let shownMeans: ViewState['valueMeans'] = 'presence';
   let windowBefore: boolean | null = null;
@@ -380,17 +383,20 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   const velocityNote = () => {
     if (!vmeta) return '';
     const mm = ens.meta.voxel_mm;
-    const top = mm
-      ? `${(vmeta.speed_max * mm).toFixed(1)} mm`
-      : `${vmeta.speed_max.toFixed(2)} voxels`;
-    return `Speed 1.0 = ${top} per time step; ${vmeta.method}`;
+    const len = (vox: number) => (mm ? `${(vox * mm).toFixed(1)} mm` : `${vox.toFixed(2)} voxels`);
+    if (store.get().valueMeans === 'travel' && travel)
+      return `Travel 1.0 = ${len(travel.maxVoxels)} moved since t0 (the most anywhere, brightest); the speed added up over time (${vmeta.method})`;
+    return `Speed 1.0 = ${len(vmeta.speed_max)} per time step; ${vmeta.method}`;
   };
   const syncMeans = () => {
     const want = store.get().valueMeans;
     if (want === shownMeans) return;
-    if (want === 'velocity') {
+    if (want === 'velocity' || want === 'travel') {
       if (!vmeta)
-        return store.set({ valueMeans: 'presence', velocityNote: 'This data set has no velocity' });
+        return store.set({
+          valueMeans: 'presence',
+          velocityNote: `This data set has no velocity${want === 'travel' ? ' (travel is made from it)' : ''}`,
+        });
       if (!velocity) {
         if (loadingVelocity) return;
         loadingVelocity = true;
@@ -411,10 +417,16 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
           });
         return;
       }
+      if (want === 'travel' && !travel)
+        travel = travelFromSpeed(velocity.speed8, ens.M, ens.T, ens.N3, vmeta.speed_max);
+      const fromPresence = shownMeans === 'presence';
       shownMeans = want;
-      ens.source = { bytes: velocity.speed8, lo: 0, k: 1 / 255 };
-      windowBefore = store.get().windowOn;
-      if (windowBefore) store.set({ windowOn: false });
+      ens.source = { bytes: want === 'travel' ? travel!.bytes : velocity.speed8, lo: 0, k: 1 / 255 };
+      store.set({ velocityNote: velocityNote() });
+      if (fromPresence) {
+        windowBefore = store.get().windowOn;
+        if (windowBefore) store.set({ windowOn: false });
+      }
     } else {
       shownMeans = want;
       ens.source = null;

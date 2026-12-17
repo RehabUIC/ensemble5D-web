@@ -82,8 +82,11 @@ export interface ViewState {
   // --- look
   style: VolumeStyle;
   colorBy: ColorBy;
-  /** VALUE MEANS: what the values are — the data as scanned (presence) or how fast the tissue moves (velocity) */
-  valueMeans: 'presence' | 'velocity';
+  /**
+   * VALUE MEANS: what the values are — the data as scanned (presence), how fast the tissue moves (velocity), or how
+   * far it has moved since the first time step (travel)
+   */
+  valueMeans: 'presence' | 'velocity' | 'travel';
   /** Velocity: a 3D arrow at every point of a coarse grid, the way the tissue moves now */
   showArrows: boolean;
   /** Velocity: loading / ready / not available, in words */
