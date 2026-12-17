@@ -16,6 +16,7 @@ const OWN: (keyof ViewState)[] = [
   'settingsTab',
   'headStatus',
   'headTracking',
+  'headSource',
   'dataVersion',
   'alignReport',
 ];

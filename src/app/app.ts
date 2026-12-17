@@ -7,6 +7,7 @@ import { drawArrows, drawCores } from '../render/markers';
 import { BentoView } from '../render/bentoView';
 import { worldRay } from '../render/rays';
 import { HeadTracker } from '../render/headTracker';
+import { RealSenseHead } from '../render/realsenseHead';
 import { FlowArrows } from '../render/flowArrows';
 import { loadVelocity, type Velocity } from '../data/loadEnsemble';
 import { travelFromFlow, type Travel } from '../data/travel';
@@ -477,9 +478,12 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   };
   store.subscribe(syncMeans);
 
-  // ---- HeadCAVE mode: the head tracker (webcam) and the stereo settings follow the View mode rows
-  const tracker = new HeadTracker();
-  tracker.onStatus = (text) => store.set({ headStatus: text });
+  // ---- HeadCAVE mode: the head tracker (webcam or RealSense) and the stereo settings follow the View mode rows
+  const webcam = new HeadTracker();
+  const realsense = new RealSenseHead();
+  webcam.onStatus = (text) => store.set({ headStatus: text });
+  realsense.onStatus = (text) => store.set({ headStatus: text });
+  let tracker: HeadTracker | RealSenseHead = webcam;
   // one tab per monitor: ?mode=headcave&monitor=left opens a tab straight on its monitor (and F5 keeps it)
   {
     const q = new URL(window.location.href).searchParams;
@@ -525,7 +529,12 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       u.searchParams.delete('monitor');
     }
     if (u.href !== window.location.href) history.replaceState(null, '', u);
-    // the webcam runs on the Center tab only; it sends the head to the others
+    // the tracker runs on the Center tab only; it sends the head to the others
+    const want = s.headSource === 'realsense' ? realsense : webcam;
+    if (want !== tracker) {
+      if (tracker.status !== 'Head tracking off') tracker.stop();
+      tracker = want;
+    }
     const track = hc.on && s.headTracking && s.monitor === 'center';
     if (track && tracker.status === 'Head tracking off') void tracker.start();
     if (!track && tracker.status !== 'Head tracking off') tracker.stop();

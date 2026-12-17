@@ -130,7 +130,16 @@ export function createSettingsPanel(
           (v) => store.set({ monitor: v as ViewState['monitor'] }),
         ),
         slider(store, 'monitorAngle', (v) => `Monitor angle ${v.toFixed(1)}°`, 0, 90, 0.1),
-        check(store, 'headTracking', 'Head tracking (webcam)'),
+        check(store, 'headTracking', 'Head tracking'),
+        dropdown(
+          'Head tracker',
+          [
+            { value: 'webcam', label: 'Webcam' },
+            { value: 'realsense', label: 'RealSense (L515 / D435)' },
+          ],
+          (s) => s.headSource,
+          (v) => store.set({ headSource: v as ViewState['headSource'] }),
+        ),
         note((s) => s.headStatus),
         check(store, 'stereo', 'Stereo (row-interleaved, for passive 3D monitors)'),
         slider(store, 'eyeDistance', (v) => `Eye distance ${Math.round(v)} mm`, 0, 64, 1),

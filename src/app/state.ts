@@ -133,6 +133,9 @@ export interface ViewState {
   /** HeadCAVE: how far the side monitors turn toward the viewer, degrees (0 = flat; 50.9 = 129.1° between) */
   monitorAngle: number;
   headTracking: boolean;
+  /** HeadCAVE: where the head comes from — the webcam, or a RealSense depth camera (L515 / D435) through
+   *  scripts/realsense_head.py */
+  headSource: 'webcam' | 'realsense';
   stereo: boolean;
   /** distance between the eyes for stereo, millimetres */
   eyeDistance: number;
@@ -219,6 +222,7 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     monitor: 'center',
     monitorAngle: 50.9,
     headTracking: false,
+    headSource: 'webcam',
     stereo: false,
     eyeDistance: 64,
     headStatus: 'Head tracking off',
