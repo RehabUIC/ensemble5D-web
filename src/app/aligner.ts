@@ -2,7 +2,7 @@
 // the same move is applied to all time steps of that run. Off = the data as scanned.
 // The data array itself is changed, so everything computed from it starts again (Computer.reset, dataVersion).
 import type { Ensemble } from '../data/ensemble';
-import { alignReport, register, resample, type AlignResult } from '../stats/align';
+import { alignMap, alignReport, register, resample, type AlignResult } from '../stats/align';
 import type { Computer } from './compute';
 import type { ViewState } from './state';
 import type { Store } from './store';
@@ -10,16 +10,22 @@ import type { Store } from './store';
 export function createAligner(ens: Ensemble, store: Store<ViewState>, computer: Computer) {
   const { M, T, X, Y, Z, N3 } = ens;
   const centre = ens.meta.align_centre;
-  // the data as loaded: its bytes (uint8 data sets), or a copy made the first time it is needed
-  let original: Float32Array | null = null;
+  // the data as loaded: its bytes (uint8 data sets), or a copy kept from the start (float data sets), so the
+  // values can always be rebuilt from it, also after Value means: Velocity has filled the array with speeds
+  const raw8 = ens.raw8;
+  const original: Float32Array | null = raw8 ? null : ens.data.slice();
   const lo = ens.meta.data_min;
   const k8 = (ens.meta.data_max - ens.meta.data_min) / 255;
-  const raw8 = ens.raw8;
-  const source = (): ((i: number) => number) => {
+  const loaded = (): ((i: number) => number) => {
     if (raw8) return (i) => lo + raw8[i] * k8;
-    if (!original) original = ens.data.slice();
-    const o = original;
+    const o = original as Float32Array;
     return (i) => o[i];
+  };
+  /** what the values are built from now: the data as loaded, or the speeds (Value means: Velocity) */
+  const source = (): ((i: number) => number) => {
+    const v = ens.source;
+    if (v) return (i) => v.lo + v.bytes[i] * v.k;
+    return loaded();
   };
 
   let result: AlignResult | null = null;
@@ -30,7 +36,7 @@ export function createAligner(ens: Ensemble, store: Store<ViewState>, computer: 
 
   function computeNow(): void {
     try {
-      const src = source();
+      const src = loaded(); // the bone is found in the data, also while the values are speeds
       result = register(
         (e) => (i) => src(e * T * N3 + i),
         M,
@@ -75,6 +81,24 @@ export function createAligner(ens: Ensemble, store: Store<ViewState>, computer: 
   sync(); // a data set may open with the alignment on
 
   return {
+    /** Run e's alignment as a point / vector map while it is applied (for the velocity arrows), else null. */
+    mapFor(e: number) {
+      return applied && result ? alignMap(result, e, X, Y, Z, centre) : null;
+    },
+    /** Builds the values again from their source (after Value means changes), aligned as the toggle says. */
+    reload(): void {
+      const go = () => {
+        if (busy) return void setTimeout(go, 50);
+        busy = true;
+        later(() => {
+          if (store.get().alignOn && !result) computeNow();
+          apply(store.get().alignOn);
+          busy = false;
+          sync();
+        });
+      };
+      go();
+    },
     /** Finds the move of every run again; applies it when the alignment is on. */
     compute(): void {
       if (busy) return;

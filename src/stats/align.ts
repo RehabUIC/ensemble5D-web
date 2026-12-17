@@ -418,3 +418,45 @@ export function alignReport(r: AlignResult, runNames: string[], hasMm: boolean):
   lines.push(`computed in ${r.seconds.toFixed(1)} s`);
   return lines.join('\n');
 }
+
+/**
+ * Run e's alignment as a map: `toSource` gives where an aligned voxel's content came from (as resample reads it),
+ * `toAligned` turns a vector of the data as scanned into the aligned frame. Null when run e is not moved.
+ */
+export function alignMap(
+  res: AlignResult,
+  e: number,
+  X: number,
+  Y: number,
+  Z: number,
+  centre?: number[],
+): {
+  toSource: (x: number, y: number, z: number) => [number, number, number];
+  toAligned: (vx: number, vy: number, vz: number) => [number, number, number];
+} | null {
+  const s = res.shift;
+  const q = res.turn;
+  if (e === 0 || [0, 1, 2].every((k) => s[3 * e + k] === 0 && q[3 * e + k] === 0)) return null;
+  const [Cx, Cy, Cz] = centre ?? [(X - 1) * 0.5, (Y - 1) * 0.5, (Z - 1) * 0.5];
+  const r = new Float64Array(9);
+  rot(q[3 * e], q[3 * e + 1], q[3 * e + 2], r);
+  const [tx, ty, tz] = [s[3 * e], s[3 * e + 1], s[3 * e + 2]];
+  return {
+    toSource: (x, y, z) => {
+      const px = x - Cx;
+      const py = y - Cy;
+      const pz = z - Cz;
+      return [
+        r[0] * px + r[1] * py + r[2] * pz + tx + Cx,
+        r[3] * px + r[4] * py + r[5] * pz + ty + Cy,
+        r[6] * px + r[7] * py + r[8] * pz + tz + Cz,
+      ];
+    },
+    // source = R · aligned, so a source vector in the aligned frame is Rᵀ · v
+    toAligned: (vx, vy, vz) => [
+      r[0] * vx + r[3] * vy + r[6] * vz,
+      r[1] * vx + r[4] * vy + r[7] * vz,
+      r[2] * vx + r[5] * vy + r[8] * vz,
+    ],
+  };
+}

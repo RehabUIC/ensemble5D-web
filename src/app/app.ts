@@ -7,6 +7,8 @@ import { drawArrows, drawCores } from '../render/markers';
 import { BentoView } from '../render/bentoView';
 import { worldRay } from '../render/rays';
 import { HeadTracker } from '../render/headTracker';
+import { FlowArrows } from '../render/flowArrows';
+import { loadVelocity, type Velocity } from '../data/loadEnsemble';
 import { createTabSync } from './tabSync';
 import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
@@ -351,6 +353,64 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       store.set({ question: -1 });
   });
 
+  // ---- VALUE MEANS: Presence (the data as scanned) or Velocity (how fast the tissue moves, voxel by voxel).
+  // Velocity swaps the values the whole viewer works on for the speeds (scripts/make_velocity.py), loaded the first
+  // time; the alignment is applied to them too. The value window is for CT numbers, so it is off while showing speed.
+  const vmeta = ens.meta.velocity;
+  let velocity: Velocity | null = null;
+  let loadingVelocity = false;
+  let shownMeans: ViewState['valueMeans'] = 'presence';
+  let windowBefore: boolean | null = null;
+  const flowArrows = new FlowArrows();
+  scene.main.root.add(flowArrows.group);
+  const velocityNote = () => {
+    if (!vmeta) return '';
+    const mm = ens.meta.voxel_mm;
+    const top = mm
+      ? `${(vmeta.speed_max * mm).toFixed(1)} mm`
+      : `${vmeta.speed_max.toFixed(2)} voxels`;
+    return `Speed 1.0 = ${top} per time step; ${vmeta.method}`;
+  };
+  const syncMeans = () => {
+    const want = store.get().valueMeans;
+    if (want === shownMeans) return;
+    if (want === 'velocity') {
+      if (!vmeta)
+        return store.set({ valueMeans: 'presence', velocityNote: 'This data set has no velocity' });
+      if (!velocity) {
+        if (loadingVelocity) return;
+        loadingVelocity = true;
+        store.set({ velocityNote: 'Loading the velocity …' });
+        loadVelocity(datasetId, ens.meta)
+          .then((v) => {
+            velocity = v;
+            loadingVelocity = false;
+            store.set({ velocityNote: velocityNote() });
+            syncMeans();
+          })
+          .catch((err) => {
+            loadingVelocity = false;
+            store.set({
+              valueMeans: 'presence',
+              velocityNote: `Could not load the velocity: ${String(err)}`,
+            });
+          });
+        return;
+      }
+      shownMeans = want;
+      ens.source = { bytes: velocity.speed8, lo: 0, k: 1 / 255 };
+      windowBefore = store.get().windowOn;
+      if (windowBefore) store.set({ windowOn: false });
+    } else {
+      shownMeans = want;
+      ens.source = null;
+      if (windowBefore) store.set({ windowOn: true });
+      windowBefore = null;
+    }
+    aligner.reload();
+  };
+  store.subscribe(syncMeans);
+
   // ---- HeadCAVE mode: the head tracker (webcam) and the stereo settings follow the View mode rows
   const tracker = new HeadTracker();
   tracker.onStatus = (text) => store.set({ headStatus: text });
@@ -564,6 +624,27 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     if (inBento) updateBento(s, c, look);
 
     drawMarkers(s);
+    // Value means: Velocity — the arrows of the lit runs at the current time step
+    if (
+      s.valueMeans === 'velocity' &&
+      s.showArrows &&
+      velocity &&
+      vmeta &&
+      shownMeans === 'velocity'
+    )
+      flowArrows.update(
+        {
+          flow: velocity.flow,
+          meta: vmeta,
+          T: ens.T,
+          dims,
+          runs: litRuns(s),
+          time: s.time,
+          mapFor: (e) => aligner.mapFor(e),
+        },
+        scene.main.box,
+      );
+    else flowArrows.clear();
     drawArrows(
       scene.arrows,
       s.showDirection && s.time < ens.T - 1

@@ -25,6 +25,32 @@ export interface EnsembleMeta {
   view?: Record<string, unknown>;
   /** the point the alignment turns about, in voxels (default: the volume's centre) */
   align_centre?: number[];
+  /** the tissue's velocity (scripts/make_velocity.py): speed of every voxel + 3D velocity on a coarse grid */
+  velocity?: VelocityMeta;
+}
+
+export interface VelocityMeta {
+  /** speed of every voxel, bytes: byte / 255 * speed_max */
+  file: string;
+  /** the fastest speed (99.5 %), voxels per time step */
+  speed_max: number;
+  units: string;
+  /** 3 signed bytes (x, y, z) per grid point: byte / 127 * speed_max */
+  flow_file: string;
+  /** a grid point every `stride` voxels, starting at voxel `first` */
+  stride: number;
+  first: number;
+  /** grid points along x, y, z */
+  grid: [number, number, number];
+  /** "exact (…)" or "estimated (optical flow)" */
+  method: string;
+}
+
+/** What the values are read from when they are (re)built: bytes and their scale. Null = the data as loaded. */
+export interface ValueSource {
+  bytes: Uint8Array;
+  lo: number;
+  k: number;
 }
 
 export interface Ensemble {
@@ -44,6 +70,8 @@ export interface Ensemble {
   params: number[];
   /** the values as loaded, as bytes (uint8 data sets): what the alignment starts from and goes back to */
   raw8?: Uint8Array;
+  /** Value means: Velocity — the speed bytes the values are built from instead (null: the data as loaded) */
+  source?: ValueSource | null;
 }
 
 export function makeEnsemble(meta: EnsembleMeta, data: Float32Array): Ensemble {

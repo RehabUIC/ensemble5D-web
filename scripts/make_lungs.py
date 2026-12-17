@@ -28,6 +28,7 @@ The runs (p = the month, 1..10), so every pair of the "TF vs MF combinations" sh
 import gzip
 import json
 import pathlib
+import sys
 
 import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
@@ -202,6 +203,7 @@ def sample_ref(field, x, y, z):
 
 
 out = np.zeros((len(RUNS), T, Z, Y, X), np.float32)
+vel = np.zeros((len(RUNS), T, 3, Z, Y, X), np.float32)  # tissue velocity (x, y, z), voxels per time step
 lump = gaussian_filter(RNG.normal(0, 1, (24, 24, 24)), 3.0)  # the tumour's uneven edge
 lump = lump / lump.std()
 CXL, CYL, CZL = LUNGS[1]["c"]
@@ -214,9 +216,12 @@ for e, (name, month, rate, depth, kind) in enumerate(RUNS):
         # the local phase of the breath: the lower and back (dependent) lung moves later, more so in slower breaths
         dep = np.clip(0.5 - 0.04 * GZ - 0.03 * GY, 0, 1)
         lag = dep * 2.6 * (1.3 / rate) - 0.8
-        w = waveform(t - onset - lag, Ti, Te, kind) * amp
-        w = w * (1 - 0.55 * sick * left)  # the sick left lung moves less
-        w = gaussian_filter(w, 1.0)  # tissue moves smoothly
+        def wfield(tt):
+            w = waveform(tt - onset - lag, Ti, Te, kind) * amp
+            w = w * (1 - 0.55 * sick * left)  # the sick left lung moves less
+            return gaussian_filter(w, 1.0)  # tissue moves smoothly
+
+        w = wfield(t)
         # where each voxel's tissue came from (apex and spine fixed; the diaphragm goes down, the chest out)
         sx, sy, sz = 1 + 0.05 * w, 1 + 0.17 * w, 1 + 0.07 * w
         cx = np.where(GX < 0, LUNGS[0]["c"][0], CXL)
@@ -230,6 +235,12 @@ for e, (name, month, rate, depth, kind) in enumerate(RUNS):
         rz = np.where(GX > 0.4, CZL + (rz - CZL) / k, rz)
         ry = np.where(GX > 0.4, APEX - (APEX - ry) / ky, ry)
         vol = sample_ref(tissue_fine, rx, ry, rz)
+        # VELOCITY, exact: a piece of tissue at x sits at c + (r - c) * s(t), so it moves at (x - c) / s * ds/dt
+        # (per axis; y hangs from the apex). ds/dt from w half a step before and after. cm per step → voxels per step.
+        dw = wfield(t + 0.5) - wfield(t - 0.5)
+        vel[e, t, 0] = (GX - cx) / sx * 0.05 * dw / VOX
+        vel[e, t, 1] = -(APEX - GY) / sy * 0.17 * dw / VOX
+        vel[e, t, 2] = (GZ + 9.0) / sz * 0.07 * dw / VOX
         # the tumour: dense tissue, fixed to the lung around it (it moves with the breath), growing every month
         d = np.stack([rx, ry, rz], -1) - TUMOUR
         r = np.linalg.norm(d, axis=-1)
@@ -269,4 +280,12 @@ meta = {
     ),
 }
 (dst / "meta.json").write_text(json.dumps(meta, indent=2))
+# the velocity, stored like the data (z back → front, so its z part changes sign)
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import make_velocity  # noqa: E402
+
+vel = vel[:, :, :, ::-1]
+vel[:, :, 2] *= -1
+meta["velocity_method"] = "exact (from the breathing model)"
+make_velocity.write(dst, meta, vel, out[:, :, ::-1], 0.04)
 print("wrote", dst, out.shape, "max", float(out.max()), "size", (dst / "ensemble.u8.gz").stat().st_size // 1024, "KB")

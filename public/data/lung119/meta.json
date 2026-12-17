@@ -47,5 +47,19 @@
     63.5,
     33.5,
     43.5
-  ]
+  ],
+  "velocity": {
+    "file": "velocity.u8.gz",
+    "speed_max": 1.4535,
+    "units": "voxels per time step",
+    "flow_file": "flow.i8.gz",
+    "stride": 8,
+    "grid": [
+      16,
+      8,
+      9
+    ],
+    "first": 4,
+    "method": "estimated (optical flow)"
+  }
 }

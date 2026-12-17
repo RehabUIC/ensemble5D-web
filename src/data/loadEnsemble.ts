@@ -69,3 +69,22 @@ async function gunzipIfNeeded(bytes: Uint8Array): Promise<ArrayBuffer> {
     .pipeThrough(new DecompressionStream('gzip'));
   return new Response(stream).arrayBuffer();
 }
+
+/** The velocity of a data set (meta.velocity): speed bytes for every voxel and the coarse 3D velocity grid. */
+export interface Velocity {
+  speed8: Uint8Array;
+  flow: Int8Array;
+}
+
+export async function loadVelocity(
+  id: string,
+  meta: EnsembleMeta,
+  onProgress?: (fraction: number) => void,
+): Promise<Velocity> {
+  const v = meta.velocity;
+  if (!v) throw new Error('this data set has no velocity');
+  const base = `${import.meta.env.BASE_URL}data/${id}/`;
+  const speed = await gunzipIfNeeded(await download(base + v.file, onProgress));
+  const flow = await gunzipIfNeeded(await download(base + v.flow_file));
+  return { speed8: new Uint8Array(speed), flow: new Int8Array(flow) };
+}

@@ -75,6 +75,12 @@ export interface ViewState {
   // --- look
   style: VolumeStyle;
   colorBy: ColorBy;
+  /** VALUE MEANS: what the values are — the data as scanned (presence) or how fast the tissue moves (velocity) */
+  valueMeans: 'presence' | 'velocity';
+  /** Velocity: a 3D arrow at every point of a coarse grid, the way the tissue moves now */
+  showArrows: boolean;
+  /** Velocity: loading / ready / not available, in words */
+  velocityNote: string;
   opacity: number;
   brightAt: number;
   raySteps: number;
@@ -167,6 +173,9 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     deltaSource: 'none',
     style: 'glow',
     colorBy: 'value',
+    valueMeans: 'presence',
+    showArrows: true,
+    velocityNote: '',
     opacity: 1,
     brightAt: 0.5,
     raySteps: 128,

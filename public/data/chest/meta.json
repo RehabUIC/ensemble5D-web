@@ -35,5 +35,19 @@
   "data_file": "ensemble.u8.gz",
   "dtype": "uint8",
   "title": "Chest, monthly scans (synthetic CT)",
-  "description": "The whole chest of the lungs data set's patient, one breath per monthly scan (runs m01..m10, p = month). Values are CT numbers: v = (HU + 1000) / 2000 \u2014 air 0, lung \u2248 0.06\u20130.10, fat 0.45, fluid 0.50, muscle 0.52, liver 0.55, contrast-filled heart and arteries \u2248 0.60, bone 0.62\u20130.95. A value window of about 0.02 \u2026 0.2 keeps only the lungs. The left lung is sick: its tumour grows, it shrinks and moves less, and fluid gathers at the bottom of the left chest, a little more every month."
+  "description": "The whole chest of the lungs data set's patient, one breath per monthly scan (runs m01..m10, p = month). Values are CT numbers: v = (HU + 1000) / 2000 \u2014 air 0, lung \u2248 0.06\u20130.10, fat 0.45, fluid 0.50, muscle 0.52, liver 0.55, contrast-filled heart and arteries \u2248 0.60, bone 0.62\u20130.95. A value window of about 0.02 \u2026 0.2 keeps only the lungs. The left lung is sick: its tumour grows, it shrinks and moves less, and fluid gathers at the bottom of the left chest, a little more every month.",
+  "velocity": {
+    "file": "velocity.u8.gz",
+    "speed_max": 2.26,
+    "units": "voxels per time step",
+    "flow_file": "flow.i8.gz",
+    "stride": 4,
+    "grid": [
+      15,
+      13,
+      12
+    ],
+    "first": 2,
+    "method": "estimated (optical flow)"
+  }
 }
