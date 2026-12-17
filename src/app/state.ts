@@ -7,7 +7,7 @@ import type { RunOp, TimeOp } from '../stats/ops';
 export type TimelineMode = 'current' | 'all' | 'range';
 export type VolumeStyle = 'glow' | 'enhanced' | 'solid' | 'surface';
 export type ColorBy = 'value' | 'run' | 'time';
-/** what the big volume shows in the analytical view: the gap, or one route's final result */
+/** what the big volume shows in the analytical view: the gap |left − right|, or the left (tf) / right (mf) box's result */
 export type GapView = 'gap' | 'tf' | 'mf';
 
 export interface Core {
@@ -54,6 +54,13 @@ export interface ViewState {
   /** "one run": the run each route's Over Runs card uses (member first / time first) */
   oneRun: number;
   oneRunTF: number;
+  /**
+   * The analytical view's two boxes, each with its own operations and its own order (drag a card past the other to
+   * swap): the left box uses tfSigma / tfRho / oneRunTF, the right box mfRho / mfSigma / oneRun. Both can be time
+   * first or both member first; gapView 'tf' / 'mf' shows the left / right box's result, 'gap' shows |left − right|.
+   */
+  leftTimeFirst: boolean;
+  rightTimeFirst: boolean;
   gapView: GapView;
   /** the Analysis tab's question: −1 none, 0..6 the presets, 7 the per-voxel timing question */
   question: number;
@@ -159,6 +166,8 @@ export function initialState(ens: Ensemble, dataset: string): ViewState {
     tfRho: 'mean',
     oneRun: 0,
     oneRunTF: 0,
+    leftTimeFirst: true,
+    rightTimeFirst: false,
     gapView: 'gap',
     question: -1,
     qRho: 'mean',
@@ -248,3 +257,12 @@ export const RUN_PALETTE = [
 ];
 export const runColour = (e: number): string => RUN_PALETTE[e % RUN_PALETTE.length];
 export const MAX_CORES = 4;
+
+/** The order of the analytical view's two boxes (a preset with both routes: left time first, right member first). */
+export function boxOrders(s: ViewState): { leftTF: boolean; rightTF: boolean } {
+  return s.analytical
+    ? { leftTF: s.leftTimeFirst, rightTF: s.rightTimeFirst }
+    : { leftTF: true, rightTF: false };
+}
+/** A box's short name: TF or MF. */
+export const orderName = (timeFirst: boolean): 'TF' | 'MF' => (timeFirst ? 'TF' : 'MF');

@@ -28,6 +28,7 @@ import {
   CORE_COLOURS,
   MAX_CORES,
   RUN_PALETTE,
+  boxOrders,
   initialState,
   litRuns,
   litSteps,
@@ -171,7 +172,16 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         bento: false,
         showStats: true,
         gapView: 'gap',
-        ...(fresh ? { mfRho: 'mean', tfRho: 'mean', mfSigma: 'max', tfSigma: 'max' } : {}),
+        ...(fresh
+          ? {
+              mfRho: 'mean',
+              tfRho: 'mean',
+              mfSigma: 'max',
+              tfSigma: 'max',
+              leftTimeFirst: true,
+              rightTimeFirst: false,
+            }
+          : {}),
       } as Partial<ViewState>);
     },
     askQuestion: (i: number) => {
@@ -180,6 +190,8 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         // shown like the Analytical view: both routes' Over Runs / Over Time cards with their dropdowns
         store.set({
           ...view,
+          leftTimeFirst: true, // a question compares time first (left) with member first (right)
+          rightTimeFirst: false,
           question: i,
           analytical: true,
           bento: false,
@@ -348,7 +360,9 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       (s.mfRho !== view.mfRho ||
         s.mfSigma !== view.mfSigma ||
         s.tfSigma !== view.tfSigma ||
-        s.tfRho !== view.tfRho)
+        s.tfRho !== view.tfRho ||
+        !s.leftTimeFirst ||
+        s.rightTimeFirst)
     )
       store.set({ question: -1 });
   });
@@ -505,14 +519,15 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         return s.timeFirst ? c.final : c.first;
       case 'time':
         return s.timeFirst ? c.first : c.final;
+      // the analytical view's boxes: the card that comes first in its box shows the first stage
       case 'mfRuns':
-        return c.mf?.first;
+        return boxOrders(s).rightTF ? c.mf?.final : c.mf?.first;
       case 'mfTime':
-        return c.mf?.final;
+        return boxOrders(s).rightTF ? c.mf?.first : c.mf?.final;
       case 'tfTime':
-        return c.tf?.first;
+        return boxOrders(s).leftTF ? c.tf?.first : c.tf?.final;
       case 'tfRuns':
-        return c.tf?.final;
+        return boxOrders(s).leftTF ? c.tf?.final : c.tf?.first;
     }
   }
 

@@ -161,6 +161,13 @@ export function analysisTab(
     const key = JSON.stringify([
       s.question,
       s.analytical,
+      // the boxes' orders and operations (the formula and names change even when the values do not)
+      s.leftTimeFirst,
+      s.rightTimeFirst,
+      s.mfRho,
+      s.mfSigma,
+      s.tfRho,
+      s.tfSigma,
       q.V.length,
       q.pickMF,
       q.pickTF,

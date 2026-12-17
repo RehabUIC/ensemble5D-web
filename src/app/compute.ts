@@ -13,7 +13,7 @@ import {
 import { runUnits, timeUnits, type RunOp, type TimeOp, type Units } from '../stats/ops';
 import { Questions, type QuestionInputs } from '../stats/questions';
 import { Slide } from '../stats/slide';
-import { litRuns, litSteps, questionMode, type ViewState } from './state';
+import { boxOrders, litRuns, litSteps, questionMode, type ViewState } from './state';
 
 export interface Stage {
   /** the values (X × Y × Z) */
@@ -43,7 +43,7 @@ export interface Computed {
   first?: Stage;
   final?: Stage;
   gap?: Stage;
-  /** analytical view: both routes */
+  /** analytical view: both boxes (tf = the left box, mf = the right box, each in its own order) */
   mf?: { first: Stage; final: Stage };
   tf?: { first: Stage; final: Stage };
   /** with the value window on: the original / slid overlays from the source values, for drawing (see Stage.win) */
@@ -84,6 +84,8 @@ export function questionInputs(
     oneRun: s.oneRun,
     oneRunTF: preset ? s.oneRun : s.oneRunTF,
     memberFirst: preset ? s.qMemberFirst : true,
+    leftMemberFirst: preset ? false : !s.leftTimeFirst,
+    rightTimeFirst: preset ? false : s.rightTimeFirst,
     showGap: preset ? s.qShowGap : true,
     perVoxel: s.question === 7,
     kappa: s.delta.kappa,
@@ -243,8 +245,10 @@ export class Computer {
       const tfRoute: Route = s.analytical
         ? { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRunTF }
         : { rho: s.qRho, sigma: s.qSigma, oneRun: s.oneRun };
-      out.mf = mfOf(mfRoute);
-      out.tf = tfOf(tfRoute);
+      // each box in its own order: tf = the left box (time first by default), mf = the right box (member first)
+      const { leftTF, rightTF } = boxOrders(s);
+      out.tf = leftTF ? tfOf(tfRoute) : mfOf(tfRoute);
+      out.mf = rightTF ? tfOf(mfRoute) : mfOf(mfRoute);
       out.gap = gapStage(out.tf.final, out.mf.final, s.brightAt);
       return out;
     }
@@ -370,7 +374,7 @@ function chainStages(
   };
 }
 
-/** TF − MF, shown as its size |TF − MF| on its own scale. */
+/** The order gap (left − right box), shown as its size |left − right| on its own scale. */
 function gapStage(tf: Stage, mf: Stage, brightAt: number): Stage {
   const n = tf.values.length;
   const values = new Float32Array(n);

@@ -1,12 +1,21 @@
 // chainCards.ts — the cards above the small volumes (the step chain), as in the Unity viewer:
 //   normal view:      original → δ → [MEMBER FIRST: Over Runs → Over Time]   [TF − MF]
 //                     (or TIME FIRST: Over Time → Over Runs); TF − MF shows the order gap in the big volume
-//   analytical view:  original → δ → [TIME FIRST: Over Time → Over Runs] [MEMBER FIRST: Over Runs → Over Time]
-//                     [TF − MF | TF | MF]: what the big volume shows
-// The Over Runs / Over Time cards of the normal view can be dragged past each other to swap the order.
+//   analytical view:  original → δ → [left box: Over Time → Over Runs] [right box: Over Runs → Over Time]
+//                     [|A − B| | A | B]: what the big volume shows (A, B = each box's order, TF or MF)
+// The Over Runs / Over Time cards can be dragged past each other to swap the order: in the normal view, and in each
+// box of the analytical view on its own (so both boxes can be time first, or both member first).
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import type { Store } from '../app/store';
-import { litRuns, litSteps, questionMode, type GapView, type ViewState } from '../app/state';
+import {
+  boxOrders,
+  litRuns,
+  litSteps,
+  orderName,
+  questionMode,
+  type GapView,
+  type ViewState,
+} from '../app/state';
 import type { EnsembleScene } from '../render/ensembleScene';
 import { RUN_MENU, RUN_MENU_ANALYTICAL, TIME_MENU, type RunOp, type TimeOp } from '../stats/ops';
 import { isNoDelta } from '../stats/slide';
@@ -23,7 +32,14 @@ export interface ChainActions {
 
 /** The slots shown for the current settings, in order. */
 export function slotKinds(s: ViewState): SlotKind[] {
-  if (s.analytical) return ['original', 'delta', 'tfTime', 'tfRuns', 'mfRuns', 'mfTime'];
+  if (s.analytical)
+    // the left box (tf…) and the right box (mf…), each in its own order
+    return [
+      'original',
+      'delta',
+      ...((s.leftTimeFirst ? ['tfTime', 'tfRuns'] : ['tfRuns', 'tfTime']) as SlotKind[]),
+      ...((s.rightTimeFirst ? ['mfTime', 'mfRuns'] : ['mfRuns', 'mfTime']) as SlotKind[]),
+    ];
   if (s.question >= 0)
     // a preset question: its formula's steps (with the gap: both routes, as in the Analytical view)
     return s.qShowGap
@@ -63,7 +79,13 @@ const TIME_NAME: Record<TimeOp, string> = {
   frac: 'frac > h',
 };
 
+/** whose operations a card shows: the normal view's, or the analytical view's right (mf) / left (tf) box */
 type Route = 'normal' | 'mf' | 'tf';
+/** the setting that holds each group's order */
+const orderKey = (g: Route): 'timeFirst' | 'leftTimeFirst' | 'rightTimeFirst' =>
+  g === 'normal' ? 'timeFirst' : g === 'tf' ? 'leftTimeFirst' : 'rightTimeFirst';
+/** the slots of each group's two cards */
+const groupSlots = (g: Route): [number, number] => (g === 'mf' ? [4, 5] : [2, 3]);
 type OpKey = 'overRuns' | 'overTime' | 'mfRho' | 'mfSigma' | 'tfRho' | 'tfSigma';
 const opKey = (kind: 'runs' | 'time', route: Route): OpKey =>
   route === 'normal'
@@ -89,10 +111,10 @@ export function createChainCards(
 ) {
   const objects: CSS2DObject[] = [];
   let layoutKey = '';
-  let lastTimeFirst: boolean | null = null;
+  let lastOrders: Record<Route, boolean> | null = null;
   let updaters: ((s: ViewState) => void)[] = [];
   /** where a dragged card was let go (screen centre), so the new card can fly from there */
-  let dropFrom: { kind: 'runs' | 'time'; x: number; y: number } | null = null;
+  let dropFrom: { group: Route; kind: 'runs' | 'time'; x: number; y: number } | null = null;
 
   const runsLabel = (s: ViewState) => {
     const lit = litRuns(s);
@@ -125,9 +147,14 @@ export function createChainCards(
   gapObj.center.set(0, 0.5);
   scene.scene.add(gapObj);
 
-  // ---- dragging the Over Runs / Over Time cards (RunTimeGridCardDrag.cs): the card on the left comes first
-  const normalCards: Partial<Record<'runs' | 'time', HTMLElement>> = {};
-  function makeDraggable(card: HTMLElement, kind: 'runs' | 'time'): void {
+  // ---- dragging the Over Runs / Over Time cards (RunTimeGridCardDrag.cs): the card on the left comes first.
+  // Each group (the normal view's pair, or one box of the analytical view) swaps on its own.
+  const dragCards: Record<Route, Partial<Record<'runs' | 'time', HTMLElement>>> = {
+    normal: {},
+    tf: {},
+    mf: {},
+  };
+  function makeDraggable(card: HTMLElement, kind: 'runs' | 'time', group: Route): void {
     card.classList.add('draggable');
     card.title = 'Drag past the other card to change the order';
     let start: { x: number; y: number } | null = null;
@@ -154,15 +181,16 @@ export function createChainCards(
       if (!start) return;
       start = null;
       card.classList.remove('dragging');
-      const other = normalCards[kind === 'runs' ? 'time' : 'runs'];
+      const other = dragCards[group][kind === 'runs' ? 'time' : 'runs'];
       if (moved && other) {
         const mine = card.getBoundingClientRect();
         const theirs = other.getBoundingClientRect();
         const iAmLeft = mine.left + mine.width / 2 < theirs.left + theirs.width / 2;
         const timeFirst = kind === 'time' ? iAmLeft : !iAmLeft;
-        if (timeFirst !== store.get().timeFirst) {
-          dropFrom = { kind, x: mine.left + mine.width / 2, y: mine.top + mine.height / 2 };
-          store.set({ timeFirst });
+        const key = orderKey(group);
+        if (timeFirst !== store.get()[key]) {
+          dropFrom = { group, kind, x: mine.left + mine.width / 2, y: mine.top + mine.height / 2 };
+          store.set({ [key]: timeFirst } as Partial<ViewState>);
           return;
         }
       }
@@ -217,10 +245,8 @@ export function createChainCards(
       hRow,
       info,
     );
-    if (route === 'normal') {
-      normalCards[kind] = card;
-      makeDraggable(card, kind);
-    }
+    dragCards[route][kind] = card;
+    makeDraggable(card, kind, route);
     updaters.push((s) => {
       const op = s[key] as RunOp | TimeOp;
       setSelect(dd, String(op));
@@ -276,9 +302,11 @@ export function createChainCards(
 
   // the analytical view's cards: the first step names what goes in, the second what it is taken of
   function analyticalInfo(s: ViewState, kind: 'runs' | 'time', route: Route): string {
-    const first = route === 'tf' ? kind === 'time' : kind === 'runs';
+    const { leftTF, rightTF } = boxOrders(s);
+    const boxTF = route === 'tf' ? leftTF : rightTF;
+    const first = boxTF ? kind === 'time' : kind === 'runs';
     if (first) return `${runsLabel(s)} · ${timeLabelOf(s)}`;
-    return route === 'tf' ? "of each run's value" : "of each step's value";
+    return boxTF ? "of each run's value" : "of each step's value";
   }
 
   // a preset question's step: its title and what goes in (RunTimeGridViewer.FillStep), no dropdown
@@ -381,7 +409,7 @@ export function createChainCards(
   // a dropped card flies from where it was let go to its new place
   function flyDropped(): void {
     if (!dropFrom) return;
-    const card = normalCards[dropFrom.kind];
+    const card = dragCards[dropFrom.group][dropFrom.kind];
     const from = dropFrom;
     dropFrom = null;
     if (!card) return;
@@ -403,9 +431,21 @@ export function createChainCards(
       const preset = !s.analytical && s.question >= 0;
       const key =
         kinds.join(',') + '|' + s.statSize + '|' + (preset ? `q${s.question}` : s.analytical);
-      const swapped =
-        !questionMode(s) && s.showStats && lastTimeFirst !== null && lastTimeFirst !== s.timeFirst;
-      lastTimeFirst = s.timeFirst;
+      // which group's two cards changed places (the normal view's pair, or a box of the analytical view)
+      const orders: Record<Route, boolean> = {
+        normal: s.timeFirst,
+        tf: s.leftTimeFirst,
+        mf: s.rightTimeFirst,
+      };
+      const groups: Route[] = s.analytical
+        ? ['tf', 'mf']
+        : !questionMode(s) && s.showStats
+          ? ['normal']
+          : [];
+      const swapped = lastOrders
+        ? groups.filter((g) => lastOrders !== null && lastOrders[g] !== orders[g])
+        : [];
+      lastOrders = orders;
       if (key !== layoutKey) {
         layoutKey = key;
         objects.forEach((o) => {
@@ -414,8 +454,7 @@ export function createChainCards(
         });
         objects.length = 0;
         updaters = [];
-        delete normalCards.runs;
-        delete normalCards.time;
+        for (const g of ['normal', 'tf', 'mf'] as Route[]) dragCards[g] = {};
         const size = Math.max(0.2, 0.2 + 0.25 * (s.statSize - 0.2));
         const both = kinds.length > 5; // both routes side by side
         const gapAfter = both ? [1, 3] : [1];
@@ -428,35 +467,22 @@ export function createChainCards(
           slots[k].top.add(obj);
           objects.push(obj);
         });
+        const { leftTF, rightTF } = boxOrders(s);
+        const boxFrame = (box: 'tf' | 'mf', timeFirst: boolean) => ({
+          from: box === 'tf' ? 2 : 4,
+          to: box === 'tf' ? 3 : 5,
+          colour: frameColour(timeFirst),
+          el: frameLabel(
+            timeFirst ? 'TIME FIRST' : 'MEMBER FIRST',
+            () => store.set({ gapView: box }),
+            (x) => x.gapView === box,
+            `Show this box's result in the big volume (drag a card past the other to swap its order)`,
+            (x) => x.gapView === (box === 'tf' ? 'mf' : 'tf'),
+          ),
+          onClick: () => store.set({ gapView: box }),
+        });
         const frames = both
-          ? [
-              {
-                from: 2,
-                to: 3,
-                colour: '#ff9f43',
-                el: frameLabel(
-                  'TIME FIRST',
-                  () => store.set({ gapView: 'tf' }),
-                  (x) => x.gapView === 'tf',
-                  'Show the time-first result in the big volume',
-                  (x) => x.gapView === 'mf',
-                ),
-                onClick: () => store.set({ gapView: 'tf' }),
-              },
-              {
-                from: 4,
-                to: 5,
-                colour: '#4fb3ff',
-                el: frameLabel(
-                  'MEMBER FIRST',
-                  () => store.set({ gapView: 'mf' }),
-                  (x) => x.gapView === 'mf',
-                  'Show the member-first result in the big volume',
-                  (x) => x.gapView === 'tf',
-                ),
-                onClick: () => store.set({ gapView: 'mf' }),
-              },
-            ]
+          ? [boxFrame('tf', leftTF), boxFrame('mf', rightTF)]
           : preset
             ? [
                 {
@@ -492,13 +518,14 @@ export function createChainCards(
         const last = slots[slots.length - 1].view.root.position;
         gapObj.position.set(last.x + size * (both ? 0.95 : 1.5), last.y, 0);
         // the swap: the two operation volumes (with their cards) glide to their new places (Unity's AnimateSwap)
-        if (swapped) {
-          const xa = slots[2].view.root.position.x;
-          const xb = slots[3].view.root.position.x;
-          scene.glide(2, xb, xa);
-          scene.glide(3, xa, xb);
-          flyDropped();
+        for (const g of swapped) {
+          const [a, b] = groupSlots(g);
+          const xa = slots[a].view.root.position.x;
+          const xb = slots[b].view.root.position.x;
+          scene.glide(a, xb, xa);
+          scene.glide(b, xa, xb);
         }
+        if (swapped.length) flyDropped();
       }
       // the data view: the TF − MF button; a question with both routes: TF − MF / TF / MF; other questions: none
       const asking = questionMode(s);
@@ -508,8 +535,20 @@ export function createChainCards(
       gapCard.style.display = gapShown ? '' : 'none';
       gapBtn.style.display = asking ? 'none' : '';
       gapBtn.classList.toggle('lit', s.showGap);
+      // the buttons name what each box is: |A − B|, A (left box), B (right box)
+      const { leftTF, rightTF } = boxOrders(s);
+      const nameA = orderName(leftTF);
+      const nameB = orderName(rightTF);
+      const texts = [`|${nameA} − ${nameB}|`, nameA, nameB];
+      const tips = [
+        `Show the size of the difference |${nameA} − ${nameB}| (left box − right box) in the big volume`,
+        `Show the left box's result (${nameA}) in the big volume`,
+        `Show the right box's result (${nameB}) in the big volume`,
+      ];
       gapViewBtns.forEach((b, k) => {
         b.style.display = threeWay ? '' : 'none';
+        b.textContent = texts[k];
+        b.title = tips[k];
         b.classList.toggle('lit', s.gapView === (['gap', 'tf', 'mf'] as GapView[])[k]);
       });
       updaters.forEach((u) => u(s));
@@ -518,12 +557,17 @@ export function createChainCards(
         const lit = '#ffd14d';
         const dim = '#4a5063';
         scene.setFrameColours([
-          s.gapView === 'tf' ? lit : s.gapView === 'mf' ? dim : '#ff9f43',
-          s.gapView === 'mf' ? lit : s.gapView === 'tf' ? dim : '#4fb3ff',
+          s.gapView === 'tf' ? lit : s.gapView === 'mf' ? dim : frameColour(leftTF),
+          s.gapView === 'mf' ? lit : s.gapView === 'tf' ? dim : frameColour(rightTF),
         ]);
       }
     },
   };
+
+  // a box's frame: orange for time first, blue for member first
+  function frameColour(timeFirst: boolean): string {
+    return timeFirst ? '#ff9f43' : '#4fb3ff';
+  }
 
   // clicking the route frame: the big volume shows that route's result (TF − MF off)
   function showRoute(): void {

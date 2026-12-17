@@ -173,8 +173,12 @@ export function createCoreTables(
     // the strip follows the formula shown: a question's (ρ first → row, σ first → column), else the card order
     const preset = !s.analytical && s.question >= 0;
     const asking = s.analytical || preset;
+    // the analytical view: the table follows the box shown (TF − MF shows the right box's), in that box's order
+    const leftBox = s.analytical && s.gapView === 'tf';
     const useTF = s.analytical
-      ? s.gapView === 'tf'
+      ? leftBox
+        ? s.leftTimeFirst
+        : s.rightTimeFirst
       : preset
         ? s.qShowGap
           ? s.gapView === 'tf'
@@ -183,12 +187,13 @@ export function createCoreTables(
     const route: Route = preset
       ? { rho: s.qRho, sigma: s.qSigma, oneRun: s.oneRun }
       : s.analytical
-        ? useTF
+        ? leftBox
           ? { rho: s.tfRho, sigma: s.tfSigma, oneRun: s.oneRunTF }
           : { rho: s.mfRho, sigma: s.mfSigma, oneRun: s.oneRun }
         : { rho: s.overRuns, sigma: s.overTime, oneRun: s.oneRun };
-    const firstStage = asking ? (useTF ? c.tf?.first : c.mf?.first) : c.first;
-    const finalStage = asking ? (useTF ? c.tf?.final : c.mf?.final) : c.final;
+    const leftStage = s.analytical ? leftBox : useTF; // c.tf = the left box (a preset: the time-first route)
+    const firstStage = asking ? (leftStage ? c.tf?.first : c.mf?.first) : c.first;
+    const finalStage = asking ? (leftStage ? c.tf?.final : c.mf?.final) : c.final;
     const dataMax = Math.max(c.ens.meta.data_max, 1e-6) * s.brightAt;
     const v = (e.core.voxel[2] * ens.Y + e.core.voxel[1]) * ens.X + e.core.voxel[0];
     const table = voxelTable(c.ens, c.slide, c.sel, route, v);

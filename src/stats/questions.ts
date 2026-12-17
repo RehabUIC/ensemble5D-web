@@ -101,6 +101,12 @@ export interface QuestionInputs {
   oneRun: number;
   oneRunTF: number;
   memberFirst: boolean;
+  /**
+   * The Analytical view's boxes in other orders: the left box (ρ_TF / σ_TF / oneRunTF, the "TF" value) member first,
+   * the right box (ρ / σ / oneRun, the "MF" value) time first. Left out: the usual TF and MF.
+   */
+  leftMemberFirst?: boolean;
+  rightTimeFirst?: boolean;
   showGap: boolean;
   perVoxel: boolean;
   kappa: number;
@@ -461,6 +467,38 @@ export class Questions {
     return this.seriesStat(s, k);
   }
 
+  /**
+   * One box of the Analytical view in its own order. "One run" is the same in either order (that run's σ), so it reads
+   * the box's own run.
+   */
+  private box(G: Table, F: Table, timeFirstOrder: boolean, r: RunOp, s: TimeOp, run: number): number {
+    if (r === 'one') {
+      const e = Math.min(this.M - 1, Math.max(0, run));
+      return this.timeStat(timeFirstOrder && this.inert(false, s) ? F : G, e, s);
+    }
+    return timeFirstOrder
+      ? this.timeFirst(this.inert(false, s) ? F : G, r, s)
+      : this.memberFirst(G, r, s);
+  }
+  /** the left box's value ("TF") and the right box's ("MF"), each in its order */
+  private leftBox(G: Table, F: Table): number {
+    const q = this.in;
+    return q.leftMemberFirst
+      ? this.box(G, F, false, q.rhoTF, q.sigmaTF, q.oneRunTF)
+      : this.timeFirst(this.inert(false, q.sigmaTF) ? F : G, q.rhoTF, q.sigmaTF);
+  }
+  private rightBox(G: Table, F: Table): number {
+    const q = this.in;
+    return q.rightTimeFirst
+      ? this.box(G, F, true, q.rho, q.sigma, q.oneRun)
+      : this.memberFirst(G, q.rho, q.sigma);
+  }
+  /** the boxes' names (TF / MF) */
+  boxNames(): [string, string] {
+    const q = this.in;
+    return [q.leftMemberFirst ? 'MF' : 'TF', q.rightTimeFirst ? 'TF' : 'MF'];
+  }
+
   /** time-first: σ per run, then ρ over runs (missing if any included run has no value) */
   private timeFirst(G: Table, r: RunOp, s: TimeOp): number {
     if (r === 'one')
@@ -565,7 +603,6 @@ export class Questions {
     this.prepareSlide();
     const F: Table = new Float32Array(M * T);
     const G: Table = new Float32Array(M * T);
-    const inert = this.inert(false, q.sigmaTF);
     const timing = q.sigma === 'argmax' || q.sigmaTF === 'argmax';
     const perVoxel = this.perVoxelMode;
     // only the steps σ reads are filled (with one step shown that is ~50× less work); peak timing needs whole runs
@@ -577,8 +614,8 @@ export class Questions {
         this.fillRaw(F, v);
         this.fillSlid(G, F);
       }
-      let mfAl = this.memberFirst(G, q.rho, q.sigma);
-      let tf = this.timeFirst(inert ? F : G, q.rhoTF, q.sigmaTF);
+      let mfAl = this.rightBox(G, F);
+      let tf = this.leftBox(G, F);
       let amb = !perVoxel && timing && this.ambiguousTable(F);
       if (perVoxel) {
         const r = this.perVoxelSlope(F, G);
@@ -613,14 +650,10 @@ export class Questions {
     this.fillRaw(this.pickRaw, this.idx(x, y, z));
     this.fillSlid(this.pickAl, this.pickRaw);
     if (this.activeCount() >= 1) {
-      this.pickMF = this.memberFirst(this.pickAl, q.rho, q.sigma);
+      this.pickMF = this.rightBox(this.pickAl, this.pickRaw);
       this.pickTF = this.perVoxelMode
         ? this.perVoxelSlope(this.pickRaw, this.pickAl).slope
-        : this.timeFirst(
-            this.inert(false, q.sigmaTF) ? this.pickRaw : this.pickAl,
-            q.rhoTF,
-            q.sigmaTF,
-          );
+        : this.leftBox(this.pickAl, this.pickRaw);
     }
     this.updatePerVoxelReadout();
     this.computeResidualEnergy();
@@ -1020,9 +1053,14 @@ export class Questions {
     const rn = (r: RunOp) =>
       r === 'frac' ? `frac>${+q.fracThreshold.toFixed(2)}` : r === 'slope' ? 'slope_p' : r;
     const none = this.alignmentIsNone();
-    const mfS = `${q.sigma}_t ${rn(q.rho)}_e${none ? '' : ' A_δ'} F`;
-    const tfS = `${rn(q.rhoTF)}_e ${q.sigmaTF}_t${none || this.inert(false, q.sigmaTF) ? '' : ' A_δ'} F`;
-    if (q.showGap) return `Δ = [${tfS}] − [${mfS}]`;
+    // each box in its order: member first σ_t ρ_e, time first ρ_e σ_t
+    const route = (timeFirst: boolean, r: RunOp, sg: TimeOp) =>
+      timeFirst
+        ? `${rn(r)}_e ${sg}_t${none || this.inert(false, sg) ? '' : ' A_δ'} F`
+        : `${sg}_t ${rn(r)}_e${none ? '' : ' A_δ'} F`;
+    const mfS = route(!!q.rightTimeFirst, q.rho, q.sigma);
+    const tfS = route(!q.leftMemberFirst, q.rhoTF, q.sigmaTF);
+    if (q.showGap) return `Δ = |[${tfS}] − [${mfS}]|`;
     return q.memberFirst ? `V = ${mfS}` : `V = ${tfS}`;
   }
   compositionNotes(): string {
@@ -1047,7 +1085,8 @@ export class Questions {
   }
   pickedText(): string {
     const [x, y, z] = this.in.voxel;
-    return `voxel (${x},${y},${z})   MF ${f3(this.pickMF)}   TF ${f3(this.pickTF)}   Δ = TF − MF ${f3(this.pickTF - this.pickMF)}`;
+    const [a, b] = this.boxNames();
+    return `voxel (${x},${y},${z})   ${a} ${f3(this.pickTF)}   ${b} ${f3(this.pickMF)}   |${a} − ${b}| ${f3(Math.abs(this.pickTF - this.pickMF))}`;
   }
   noSignalLine(): { noSignal: string; flagged: string } {
     const ns: string[] = [];
