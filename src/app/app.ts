@@ -9,7 +9,7 @@ import { worldRay } from '../render/rays';
 import { HeadTracker } from '../render/headTracker';
 import { FlowArrows } from '../render/flowArrows';
 import { loadVelocity, type Velocity } from '../data/loadEnsemble';
-import { travelFromSpeed, type Travel } from '../data/travel';
+import { travelFromFlow, type Travel } from '../data/travel';
 import { createTabSync } from './tabSync';
 import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
@@ -375,6 +375,20 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   const vmeta = ens.meta.velocity;
   let velocity: Velocity | null = null;
   let travel: Travel | null = null;
+  let computingTravel = false;
+  // where there is tissue (the data as loaded above 4 % of its range, as scripts/make_velocity.py): kept as a mask
+  // the first time, since the values are swapped for the speeds later
+  let tissueMask: Uint8Array | null = null;
+  const tissueTest = (): ((e: number, t: number, v: number) => boolean) => {
+    const { N3, T } = ens;
+    const raw8 = ens.raw8;
+    if (raw8) {
+      const lo = 0.04 * 255;
+      return (e, t, v) => raw8[(e * T + t) * N3 + v] > lo;
+    }
+    const m = tissueMask;
+    return m ? (e, t, v) => m[(e * T + t) * N3 + v] === 1 : () => true;
+  };
   let loadingVelocity = false;
   let shownMeans: ViewState['valueMeans'] = 'presence';
   let windowBefore: boolean | null = null;
@@ -385,7 +399,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     const mm = ens.meta.voxel_mm;
     const len = (vox: number) => (mm ? `${(vox * mm).toFixed(1)} mm` : `${vox.toFixed(2)} voxels`);
     if (store.get().valueMeans === 'travel' && travel)
-      return `Travel 1.0 = ${len(travel.maxVoxels)} moved since t0 (the most anywhere, brightest); the speed added up over time (${vmeta.method})`;
+      return `Travel 1.0 = ${len(travel.maxVoxels)} from where the tissue was at t0 (the farthest anywhere, brightest); it goes back down as the tissue returns. Followed with the velocity (${vmeta.method})`;
     return `Speed 1.0 = ${len(vmeta.speed_max)} per time step; ${vmeta.method}`;
   };
   const syncMeans = () => {
@@ -417,8 +431,34 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
           });
         return;
       }
-      if (want === 'travel' && !travel)
-        travel = travelFromSpeed(velocity.speed8, ens.M, ens.T, ens.N3, vmeta.speed_max);
+      if (shownMeans === 'presence' && !ens.raw8 && !tissueMask) {
+        const lo = ens.meta.data_min + 0.04 * (ens.meta.data_max - ens.meta.data_min);
+        tissueMask = new Uint8Array(ens.data.length);
+        for (let i = 0; i < ens.data.length; i++) tissueMask[i] = ens.data[i] > lo ? 1 : 0;
+      }
+      if (want === 'travel' && !travel) {
+        // follow the tissue from t0 (a few seconds): show the note first
+        if (!computingTravel) {
+          computingTravel = true;
+          store.set({ velocityNote: 'Following the tissue from t0 …' });
+          const v = velocity;
+          setTimeout(() => {
+            travel = travelFromFlow({
+              M: ens.M,
+              T: ens.T,
+              X: ens.X,
+              Y: ens.Y,
+              Z: ens.Z,
+              flow: v.flow,
+              meta: vmeta,
+              tissue: tissueTest(),
+            });
+            computingTravel = false;
+            syncMeans();
+          }, 30);
+        }
+        return;
+      }
       const fromPresence = shownMeans === 'presence';
       shownMeans = want;
       ens.source = { bytes: want === 'travel' ? travel!.bytes : velocity.speed8, lo: 0, k: 1 / 255 };
