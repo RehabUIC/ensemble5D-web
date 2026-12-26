@@ -8,7 +8,7 @@ export const DATASETS = [
   { id: 'lungs', label: 'Lungs, monthly scans (synthetic CT)' },
   { id: 'chest', label: 'Chest, monthly scans (synthetic CT)' },
   { id: 'lung119', label: 'Lung 119, real 4D CT' },
-  { id: 'multibreath_p107', label: 'Multi-breath 4DCT, patient P107 (real)' },
+  { id: 'multibreath_p114', label: 'Multi-breath 4DCT, patient P114 (real)' },
   { id: 'scalarflow', label: 'ScalarFlow smoke plumes (real)' },
 ];
 

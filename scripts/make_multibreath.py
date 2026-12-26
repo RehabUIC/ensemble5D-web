@@ -11,7 +11,7 @@ layout and scale of the Lung 119 data set so the two can be compared:
   - values v = (HU + 1000) / 1400: air 0, lung about 0.04-0.43, soft tissue 0.7-0.78, bone up to 1.
 Then the velocity is estimated with optical flow (scripts/make_velocity.py).
 
-  python scripts/make_multibreath.py            (patient P107; P112 P113 P114 P115 P117 also exist)
+  python scripts/make_multibreath.py            (patient P114; P107 P112 P113 P115 P117 also exist)
   python scripts/make_multibreath.py P113
 """
 
@@ -108,4 +108,4 @@ def main(patient):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "P107")
+    main(sys.argv[1] if len(sys.argv) > 1 else "P114")

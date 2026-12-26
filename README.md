@@ -69,10 +69,10 @@ npm run dev
   couch cut off), stored as bytes. Values: v = (HU + 1000) / 1400 (air 0, lung ≈ 0.04–0.43, soft tissue 0.7–0.78,
   bone up to 1). It opens as in Unity: the lung window (−950 … −400 HU) and the runs aligned on the bone
   (Settings → Alignment, `src/stats/align.ts`, a port of Unity's `EnsembleAlign.cs`).
-- `multibreath_p107`: a real lung-cancer patient's chest CT (P107 of TCIA 4D-Lung) over 5 consecutive breaths (runs) ×
+- `multibreath_p114`: a real lung-cancer patient's chest CT (P114 of TCIA 4D-Lung, a tumour in the right lower lung) over 5 consecutive breaths (runs) ×
   10 breathing phases, from the Paul Scherrer Institute's multi-breath 4DCT (https://zenodo.org/records/10105598,
-  CC BY 4.0). Brought to Lung 119's layout and scale (3.9 mm voxels, 128 × 65 × 76, v = (HU + 1000) / 1400) by
-  `scripts/make_multibreath.py`, which also does the other five patients (P112–P117); opens in the lung window.
+  CC BY 4.0). Brought to Lung 119's layout and scale (3.9 mm voxels, v = (HU + 1000) / 1400) by
+  `scripts/make_multibreath.py`, which also does the other five patients (P107, P112, P113, P115, P117); opens in the lung window.
 - `scalarflow`: 10 real smoke plumes (ScalarFlow, Eckert, Um & Thuerey, SIGGRAPH Asia 2019): the same experiment
   repeated, each plume filmed by 5 cameras and reconstructed in 3D. Run = one plume, time = every 5th of 150 frames
   (30 steps), 50 × 89 × 50 voxels (half the original 100 × 178 × 100), y up. Values are smoke density, 1 = the densest
