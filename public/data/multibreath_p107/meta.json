@@ -1,0 +1,52 @@
+{
+  "M": 5,
+  "T": 10,
+  "Z": 76,
+  "Y": 65,
+  "X": 128,
+  "data_file": "ensemble.u8.gz",
+  "dtype": "uint8",
+  "data_min": 0.0,
+  "data_max": 1.0,
+  "noise_sigma": 0.00243,
+  "members": [
+    "breath 1",
+    "breath 2",
+    "breath 3",
+    "breath 4",
+    "breath 5"
+  ],
+  "member_params": [
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0
+  ],
+  "hu_offset": -1000,
+  "hu_scale": 1400,
+  "voxel_mm": 3.90625,
+  "title": "Multi-breath 4DCT, patient P107 (real)",
+  "description": "A lung-cancer patient's chest CT (P107, from TCIA 4D-Lung) over 5 consecutive breaths (runs), 10 breathing phases each (time), at 3.9 mm voxels like Lung 119. The breaths carry the patient's own measured breathing motion (Paul Scherrer Institute, Zenodo 10105598, CC BY 4.0). Values are CT numbers: v = (HU + 1000) / 1400 \u2014 air 0, lung about 0.04\u20130.43, soft tissue 0.7\u20130.78, bone up to 1. It opens in the lung window (\u2212950 \u2026 \u2212400 HU).",
+  "source": "https://zenodo.org/records/10105598",
+  "view": {
+    "windowOn": true,
+    "windowLo": 0.0357,
+    "windowHi": 0.4286,
+    "raySteps": 512
+  },
+  "velocity": {
+    "file": "velocity.u8.gz",
+    "speed_max": 6.2626,
+    "units": "voxels per time step",
+    "flow_file": "flow.i8.gz",
+    "stride": 8,
+    "grid": [
+      16,
+      8,
+      9
+    ],
+    "first": 4,
+    "method": "estimated (optical flow)"
+  }
+}

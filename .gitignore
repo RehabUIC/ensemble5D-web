@@ -12,3 +12,4 @@ __pycache__/
 
 # ScalarFlow download and shrink work files (scripts/make_scalarflow.py)
 scalarflow_work
+multibreath_work
