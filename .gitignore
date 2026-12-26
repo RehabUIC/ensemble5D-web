@@ -9,3 +9,6 @@ dist/
 Thumbs.db
 *.log
 __pycache__/
+
+# ScalarFlow download and shrink work files (scripts/make_scalarflow.py)
+scalarflow_work

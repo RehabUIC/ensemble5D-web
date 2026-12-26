@@ -69,6 +69,11 @@ npm run dev
   couch cut off), stored as bytes. Values: v = (HU + 1000) / 1400 (air 0, lung ≈ 0.04–0.43, soft tissue 0.7–0.78,
   bone up to 1). It opens as in Unity: the lung window (−950 … −400 HU) and the runs aligned on the bone
   (Settings → Alignment, `src/stats/align.ts`, a port of Unity's `EnsembleAlign.cs`).
+- `scalarflow`: 10 real smoke plumes (ScalarFlow, Eckert, Um & Thuerey, SIGGRAPH Asia 2019): the same experiment
+  repeated, each plume filmed by 5 cameras and reconstructed in 3D. Run = one plume, time = every 5th of 150 frames
+  (30 steps), 50 × 89 × 50 voxels (half the original 100 × 178 × 100), y up. Values are smoke density, 1 = the densest
+  0.1 %; the velocity is the reconstruction's own. Made by `scripts/make_scalarflow.py` (downloads the plumes from
+  https://mediatum.ub.tum.de/1521788, about 4.7 GB each; licence CC BY-NC-SA 4.0).
 
 ### Adding a dataset
 

@@ -8,6 +8,7 @@ export const DATASETS = [
   { id: 'lungs', label: 'Lungs, monthly scans (synthetic CT)' },
   { id: 'chest', label: 'Chest, monthly scans (synthetic CT)' },
   { id: 'lung119', label: 'Lung 119, real 4D CT' },
+  { id: 'scalarflow', label: 'ScalarFlow smoke plumes (real)' },
 ];
 
 /** `onProgress` gets 0..1 while the values download. */

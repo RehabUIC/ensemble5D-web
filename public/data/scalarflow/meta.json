@@ -1,0 +1,70 @@
+{
+  "M": 10,
+  "T": 30,
+  "Z": 50,
+  "Y": 89,
+  "X": 50,
+  "data_file": "ensemble.u8.gz",
+  "dtype": "uint8",
+  "data_min": 0.0,
+  "data_max": 1.0,
+  "noise_sigma": 0.0,
+  "members": [
+    "plume 0",
+    "plume 1",
+    "plume 2",
+    "plume 3",
+    "plume 4",
+    "plume 5",
+    "plume 6",
+    "plume 7",
+    "plume 8",
+    "plume 9"
+  ],
+  "member_params": [
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    7.0,
+    8.0,
+    9.0
+  ],
+  "captures": [
+    "0813_80_0041",
+    "0813_80_0042",
+    "0813_80_0043",
+    "0813_80_0044",
+    "0813_80_0047",
+    "0813_80_0048",
+    "0813_80_0049",
+    "0813_80_0050",
+    "0813_80_0053",
+    "0813_80_0054"
+  ],
+  "title": "ScalarFlow smoke plumes (real)",
+  "description": "10 real smoke plumes rising from the same box, each filmed by 5 cameras and reconstructed in 3D (ScalarFlow, Eckert, Um & Thuerey 2019). Run = one plume (the same experiment repeated), time = every 5th frame of 150. Values are smoke density, 1 = the densest 0.1 % (scaled by 20.43). Grid 50x89x50 (half the original 100x178x100), y up. Licence CC BY-NC-SA 4.0.",
+  "source": "https://mediatum.ub.tum.de/1521788",
+  "density_scale": 20.4305,
+  "view": {
+    "time": 20,
+    "raySteps": 256
+  },
+  "velocity": {
+    "file": "velocity.u8.gz",
+    "speed_max": 6.6738,
+    "units": "voxels per time step",
+    "flow_file": "flow.i8.gz",
+    "stride": 6,
+    "grid": [
+      8,
+      15,
+      8
+    ],
+    "first": 3,
+    "method": "exact (ScalarFlow reconstruction, summed over 5 frames)"
+  }
+}
