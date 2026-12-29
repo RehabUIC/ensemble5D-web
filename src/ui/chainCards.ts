@@ -72,7 +72,7 @@ type Route = 'normal' | 'mf' | 'tf';
 const orderKey = (g: Route): 'timeFirst' | 'leftTimeFirst' | 'rightTimeFirst' =>
   g === 'normal' ? 'timeFirst' : g === 'tf' ? 'leftTimeFirst' : 'rightTimeFirst';
 /** the slots of each group's two cards */
-const groupSlots = (g: Route): [number, number] => (g === 'mf' ? [4, 5] : [2, 3]);
+const groupSlots = (g: Route): [number, number] => (g === 'mf' ? [3, 4] : [1, 2]);
 type OpKey = 'overRuns' | 'overTime' | 'mfRho' | 'mfSigma' | 'tfRho' | 'tfSigma';
 const opKey = (kind: 'runs' | 'time', route: Route): OpKey =>
   route === 'normal'
@@ -417,12 +417,12 @@ export function createChainCards(
         updaters = [];
         for (const g of ['normal', 'tf', 'mf'] as Route[]) dragCards[g] = {};
         const size = Math.max(0.2, 0.2 + 0.25 * (s.statSize - 0.2));
-        const both = kinds.length > 5; // both routes side by side
-        const gapAfter = both ? [1, 3] : [1];
-        const slots = scene.layoutRow(kinds.length, size, gapAfter, kinds.length > 5 ? 1.48 : 2.0);
+        const both = kinds.length > 4; // both routes side by side
+        const gapAfter = both ? [0, 2] : [0];
+        const slots = scene.layoutRow(kinds.length, size, gapAfter, both ? 1.48 : 2.0);
         kinds.forEach((kind, k) => {
           const el = cardFor(kind, preset);
-          el.classList.toggle('compact', kinds.length > 5); // six cards in a row: narrower
+          el.classList.toggle('compact', both); // five cards in a row: narrower
           const obj = new CSS2DObject(el);
           obj.center.set(0.5, 1);
           slots[k].top.add(obj);
@@ -430,8 +430,8 @@ export function createChainCards(
         });
         const { leftTF, rightTF } = boxOrders(s);
         const boxFrame = (box: 'tf' | 'mf', timeFirst: boolean) => ({
-          from: box === 'tf' ? 2 : 4,
-          to: box === 'tf' ? 3 : 5,
+          from: box === 'tf' ? 1 : 3,
+          to: box === 'tf' ? 2 : 4,
           colour: frameColour(timeFirst),
           el: frameLabel(
             timeFirst ? 'TIME FIRST' : 'MEMBER FIRST',
@@ -447,8 +447,8 @@ export function createChainCards(
           : preset
             ? [
                 {
-                  from: 2,
-                  to: 3,
+                  from: 1,
+                  to: 2,
                   colour: '#f0a830',
                   el: frameLabel(
                     s.qMemberFirst ? 'MEMBER FIRST' : 'TIME FIRST',
@@ -461,8 +461,8 @@ export function createChainCards(
             : s.showStats
               ? [
                   {
-                    from: 2,
-                    to: 3,
+                    from: 1,
+                    to: 2,
                     colour: '#f0a830',
                     el: frameLabel(
                       s.timeFirst ? 'TIME FIRST' : 'MEMBER FIRST',

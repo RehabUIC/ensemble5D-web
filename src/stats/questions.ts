@@ -1125,7 +1125,7 @@ export class Questions {
   residualLines(): { text: string; flagged: boolean }[] {
     const out = [
       {
-        text: `${this.resVoxels} voxel${this.resVoxels === 1 ? '' : 's'}, current slides; red = z > 3`,
+        text: `${this.resVoxels} voxel${this.resVoxels === 1 ? '' : 's'}; red = z > 3`,
         flagged: false,
       },
     ];
