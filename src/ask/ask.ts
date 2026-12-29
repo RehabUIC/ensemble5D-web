@@ -1,5 +1,5 @@
 // ask.ts — "Ask": a question in plain words → the viewer's settings → numbers → a short explanation.
-//   [1] the planner model (Ollama, "crossfold2") turns the question into a plan: over runs, over time, what to show
+//   [1] the planner model (Ollama, "crossfold3") turns the question into a plan: over runs, over time, what to show
 //   [2] the viewer applies the plan (the Analytical view's two boxes) and computes the picked voxel's numbers
 //   [3] the facts: the numbers in words (no AI), e.g. "TF and MF are the same here: the order does not matter"
 //   [4] the writer model (Ollama, "qwen3:8b") writes 1–2 sentences from the facts only
@@ -8,7 +8,7 @@
 import type { RunOp, TimeOp } from '../stats/ops';
 
 export const DEFAULT_SERVER = 'http://localhost:11434';
-export const PLANNER_MODEL = 'crossfold2';
+export const PLANNER_MODEL = 'crossfold3'; // Qwen3-4B fine-tuned on the plans (CrossfoldAI/training)
 export const WRITER_MODEL = 'qwen3:8b';
 
 export const ASK_RUN_OPS = ['mean', 'max', 'min', 'median', 'std', 'slope'] as const;

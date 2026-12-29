@@ -102,7 +102,7 @@ export function createAskPanel(act: AskActions): HTMLElement {
       planEl.textContent = '';
       answerEl.textContent =
         `Could not reach Ollama at ${base}. Is it running on this computer, with the models ` +
-        `crossfold2 and qwen3:8b, and is this site allowed (OLLAMA_ORIGINS)? (${String(err)})`;
+        `crossfold3 and qwen3:8b, and is this site allowed (OLLAMA_ORIGINS)? (${String(err)})`;
     } finally {
       if (id === asking) askBtn.disabled = false;
     }
