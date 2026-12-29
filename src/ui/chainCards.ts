@@ -1,7 +1,7 @@
 // chainCards.ts — the cards above the small volumes (the step chain), as in the Unity viewer:
-//   normal view:      original → δ → [MEMBER FIRST: Over Runs → Over Time]   [TF − MF]
+//   normal view:      original → [MEMBER FIRST: Over Runs → Over Time]   [TF − MF]
 //                     (or TIME FIRST: Over Time → Over Runs); TF − MF shows the order gap in the big volume
-//   analytical view:  original → δ → [left box: Over Time → Over Runs] [right box: Over Runs → Over Time]
+//   analytical view:  original → [left box: Over Time → Over Runs] [right box: Over Runs → Over Time]
 //                     [|A − B| | A | B]: what the big volume shows (A, B = each box's order, TF or MF)
 // The Over Runs / Over Time cards can be dragged past each other to swap the order: in the normal view, and in each
 // box of the analytical view on its own (so both boxes can be time first, or both member first).
@@ -18,17 +18,9 @@ import {
 } from '../app/state';
 import type { EnsembleScene } from '../render/ensembleScene';
 import { RUN_MENU, RUN_MENU_ANALYTICAL, TIME_MENU, type RunOp, type TimeOp } from '../stats/ops';
-import { isNoDelta } from '../stats/slide';
 import { h, select, setSelect } from './dom';
 
-export type SlotKind =
-  'original' | 'delta' | 'runs' | 'time' | 'mfRuns' | 'mfTime' | 'tfTime' | 'tfRuns';
-
-export interface ChainActions {
-  autoKappa: () => void;
-  autoDelta: () => void;
-  resetDelta: () => void;
-}
+export type SlotKind = 'original' | 'runs' | 'time' | 'mfRuns' | 'mfTime' | 'tfTime' | 'tfRuns';
 
 /** The slots shown for the current settings, in order. */
 export function slotKinds(s: ViewState): SlotKind[] {
@@ -36,23 +28,18 @@ export function slotKinds(s: ViewState): SlotKind[] {
     // the left box (tf…) and the right box (mf…), each in its own order
     return [
       'original',
-      'delta',
       ...((s.leftTimeFirst ? ['tfTime', 'tfRuns'] : ['tfRuns', 'tfTime']) as SlotKind[]),
       ...((s.rightTimeFirst ? ['mfTime', 'mfRuns'] : ['mfRuns', 'mfTime']) as SlotKind[]),
     ];
   if (s.question >= 0)
     // a preset question: its formula's steps (with the gap: both routes, as in the Analytical view)
     return s.qShowGap
-      ? ['original', 'delta', 'tfTime', 'tfRuns', 'mfRuns', 'mfTime']
+      ? ['original', 'tfTime', 'tfRuns', 'mfRuns', 'mfTime']
       : s.qMemberFirst
-        ? ['original', 'delta', 'mfRuns', 'mfTime']
-        : ['original', 'delta', 'tfTime', 'tfRuns'];
-  if (!s.showStats) return ['original', 'delta'];
-  return [
-    'original',
-    'delta',
-    ...((s.timeFirst ? ['time', 'runs'] : ['runs', 'time']) as SlotKind[]),
-  ];
+        ? ['original', 'mfRuns', 'mfTime']
+        : ['original', 'tfTime', 'tfRuns'];
+  if (!s.showStats) return ['original'];
+  return ['original', ...((s.timeFirst ? ['time', 'runs'] : ['runs', 'time']) as SlotKind[])];
 }
 
 // the statistics' names on the cards (Unity's RunStatNames / TimeStatNames)
@@ -103,11 +90,9 @@ const opKey = (kind: 'runs' | 'time', route: Route): OpKey =>
 export function createChainCards(
   store: Store<ViewState>,
   scene: EnsembleScene,
-  params: number[],
   T: number,
   runNames: string[],
   dataMax: number,
-  act: ChainActions,
 ) {
   const objects: CSS2DObject[] = [];
   let layoutKey = '';
@@ -343,37 +328,13 @@ export function createChainCards(
   }
 
   function cardFor(kind: SlotKind, preset: boolean): HTMLElement {
-    if (preset && kind !== 'original' && kind !== 'delta' && kind !== 'runs' && kind !== 'time')
+    if (preset && kind !== 'original' && kind !== 'runs' && kind !== 'time')
       return presetCard(kind);
     switch (kind) {
       case 'original': {
         const info = h('div', { class: 'info' });
         updaters.push((s) => (info.textContent = `${runsLabel(s)} · ${timeLabelOf(s)}`));
         return h('div', { class: 'card big' }, h('div', { class: 'title' }, 'original'), info);
-      }
-      case 'delta': {
-        const title = h('div', { class: 'title' });
-        updaters.push((s) => {
-          title.textContent = isNoDelta(s.delta, params)
-            ? 'δ = 0'
-            : s.deltaSource === 'manual'
-              ? 'δ = manual'
-              : s.deltaSource === 'auto'
-                ? 'δ = auto'
-                : 'δ = κ';
-        });
-        return h(
-          'div',
-          { class: 'card big' },
-          title,
-          h(
-            'div',
-            { class: 'btnrow' },
-            h('button', { class: 'btn small', onclick: act.autoKappa }, 'Auto κ'),
-            h('button', { class: 'btn small', onclick: act.autoDelta }, 'Auto δ'),
-            h('button', { class: 'btn small', onclick: act.resetDelta }, 'Reset δ'),
-          ),
-        );
       }
       case 'runs':
         return opCard('runs', 'normal');

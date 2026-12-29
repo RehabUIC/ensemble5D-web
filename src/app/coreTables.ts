@@ -1,8 +1,6 @@
 // coreTables.ts — every core's table in the 3D scene, and what you can do with it (as in the Unity viewer):
 //   the tables stand side by side above the big volume (in the order the cores were added) and glide to their places
-//   a run's row on the activated core's table: hover = faint frame, press = selected, drag left / right = slide
-//   that run in time (its own δ: "δ = manual")
-//   the κ control (< κ = 0.5 >) stands left of "runs" on the active core's table
+//   a run's row on the activated core's table: hover = faint frame, press = selected
 //   double-click a core (its voxel or its table): a flat copy of its table in a window
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -10,7 +8,6 @@ import type { Ensemble } from '../data/ensemble';
 import type { EnsembleScene } from '../render/ensembleScene';
 import { TableView } from '../render/tableView';
 import { voxelTable, type Route } from '../stats/chain';
-import { deltaOf } from '../stats/slide';
 import { createDockWindow, type DockWindow } from '../ui/dock';
 import { h } from '../ui/dom';
 import { TablePainter, type TableData } from '../ui/tablePainter';
@@ -24,25 +21,19 @@ interface Entry {
   painter: TablePainter;
   view: TableView;
   label: CSS2DObject;
-  kappaText: HTMLElement;
   dock: DockWindow | null;
   dockVersion: number;
   data: TableData | null;
 }
 
-export function createCoreTables(
-  store: Store<ViewState>,
-  ens: Ensemble,
-  scene: EnsembleScene,
-  toScreen: (p: THREE.Vector3) => { x: number; y: number; visible: boolean },
-) {
+export function createCoreTables(store: Store<ViewState>, ens: Ensemble, scene: EnsembleScene) {
   const dims: [number, number, number] = [ens.X, ens.Y, ens.Z];
   const longest = Math.max(...dims);
   const sz = new THREE.Vector3(ens.X, ens.Y, ens.Z).divideScalar(longest); // the volume's size (scene units)
   const entries = new Map<number, Entry>();
   let rowHover = -1;
   let rowSelected = -1;
-  let rowDrag: { e: number; t: number; delta: number } | null = null;
+  let rowDrag: { e: number; t: number } | null = null;
   let lastPress = { id: -1, time: 0 };
   let lastComputed: Computed | null = null;
 
@@ -67,16 +58,8 @@ export function createCoreTables(
 
   function makeEntry(core: Core): Entry {
     const painter = new TablePainter();
-    const kappaText = h('span', { class: 'ktext' }, 'κ = 0');
-    const card = h(
-      'div',
-      { class: 'kappa-card' },
-      h('button', { class: 'btn small', onclick: () => stepKappa(-1) }, '<'),
-      kappaText,
-      h('button', { class: 'btn small', onclick: () => stepKappa(1) }, '>'),
-    );
-    // the CSS2D element only places it; the card inside scales (a scale on the placed element would move it)
-    const view = new TableView(painter, h('div', { class: 'kappa-anchor' }, card));
+    // the table has no time-shift control: its anchor stays empty and hidden
+    const view = new TableView(painter, h('div', { class: 'kappa-anchor' }));
     scene.main.root.add(view.root);
     const el = h('div', { class: 'core-label' });
     const label = new CSS2DObject(el);
@@ -84,33 +67,7 @@ export function createCoreTables(
     view.root.add(label);
     const s = store.get();
     view.offsetX = view.targetX = coreOffset(s, core.id); // the new table appears in its place
-    return { core, painter, view, label, kappaText, dock: null, dockVersion: -1, data: null };
-  }
-
-  /** One click of the κ buttons: κ ± 0.5, every run sheared by it; δ becomes manual. */
-  function stepKappa(dir: number): void {
-    const s = store.get();
-    const d =
-      s.delta.blend < 1e-3 ? { ...s.delta, blend: 1, extra: new Array(ens.M).fill(0) } : s.delta;
-    const step = 0.5;
-    const kappa = Math.round((d.kappa + dir * step) / step) * step;
-    store.set({ delta: { ...d, kappa }, deltaSource: 'manual', deltaNote: '' });
-  }
-
-  /** Run e's δ (time steps) set by its own extra term only; the source becomes "manual". */
-  function setManualDelta(e: number, target: number): void {
-    const s = store.get();
-    target = Math.min(ens.T - 1, Math.max(-(ens.T - 1), target));
-    // nothing was slid yet: start from no law
-    const d =
-      s.delta.blend < 1e-3
-        ? { ...s.delta, blend: 1, kappa: 0, extra: new Array(ens.M).fill(0) }
-        : s.delta;
-    const extra = target / d.blend - d.kappa * (ens.params[e] - d.p0);
-    if (Math.abs(extra - (d.extra[e] ?? 0)) < 1e-6 && d === s.delta) return;
-    const next = [...d.extra];
-    next[e] = extra;
-    store.set({ delta: { ...d, extra: next }, deltaSource: 'manual', deltaNote: '' });
+    return { core, painter, view, label, dock: null, dockVersion: -1, data: null };
   }
 
   /** where a core's voxel is in its table's space */
@@ -148,25 +105,8 @@ export function createCoreTables(
     const el = e.label.element;
     el.textContent = `core ${e.core.number}`;
     el.style.color = colourOf(e.core);
-    const isActive = e.core.id === s.activeCore;
-    e.view.kappa.visible = isActive;
-    e.view.kappa.element.style.display = isActive ? '' : 'none';
-    e.kappaText.textContent = `κ = ${Math.abs(s.delta.kappa) < 1e-4 ? '0' : +s.delta.kappa.toFixed(2)}`;
-    if (isActive) {
-      // the card keeps its size on the table (156 UI px = 156 × 0.0015 W), like the table's labels
-      e.view.root.updateWorldMatrix(true, true);
-      const a = e.view.kappa.position.clone().applyMatrix4(e.view.root.matrixWorld);
-      const b = e.view.kappa.position
-        .clone()
-        .add(new THREE.Vector3(156 * 0.0015 * sz.x, 0, 0))
-        .applyMatrix4(e.view.root.matrixWorld);
-      const pa = toScreen(a);
-      const pb = toScreen(b);
-      const k = Math.hypot(pb.x - pa.x, pb.y - pa.y) / 156;
-      (e.view.kappa.element.firstElementChild as HTMLElement).style.scale = String(
-        Math.max(0.3, Math.min(3, k)),
-      );
-    }
+    e.view.kappa.visible = false;
+    e.view.kappa.element.style.display = 'none';
   }
 
   function paintEntry(s: ViewState, c: Computed, e: Entry): void {
@@ -197,7 +137,6 @@ export function createCoreTables(
     const dataMax = Math.max(c.ens.meta.data_max, 1e-6) * s.brightAt;
     const v = (e.core.voxel[2] * ens.Y + e.core.voxel[1]) * ens.X + e.core.voxel[0];
     const table = voxelTable(c.ens, c.slide, c.sel, route, v);
-    const deltas = ens.runNames.map((_, k) => deltaOf(s.delta, ens.params, k));
     const isActive = e.core.id === s.activeCore;
     const raw = Array.from({ length: ens.M }, (_, r) =>
       Array.from({ length: ens.T }, (_, t) => c.ens.data[(r * ens.T + t) * c.ens.N3 + v]),
@@ -210,7 +149,7 @@ export function createCoreTables(
       wallH: wallH(),
       grid: table.grid,
       raw,
-      rawShown: deltas.some((d) => Math.abs(d) > 1e-6), // while any run is slid
+      rawShown: false, // runs are never slid in time
       runOn: s.runSelected,
       steps: c.sel.steps,
       timeFirst: useTF,
@@ -221,7 +160,6 @@ export function createCoreTables(
       tf: table.tf,
       rho: route.rho,
       sigma: route.sigma,
-      deltas,
       dataMax,
       stripMax: firstStage?.vMax ?? dataMax,
       finalMax: finalStage?.vMax ?? dataMax,
@@ -323,7 +261,7 @@ export function createCoreTables(
       }
     },
 
-    /** press on a run's row of the activated core's table: select it, drag = shift it (true = taken) */
+    /** press on a run's row of the activated core's table: select it (true = taken) */
     rowPress(ray: THREE.Ray, rayHitsVolume: boolean): boolean {
       const s = store.get();
       const { e, t } = rowUnder(ray);
@@ -335,7 +273,7 @@ export function createCoreTables(
         return false;
       }
       rowSelected = e;
-      rowDrag = { e, t, delta: deltaOf(s.delta, ens.params, e) };
+      rowDrag = { e, t };
       store.set({ armed: true });
       const core = s.cores.find((k) => k.id === s.activeCore);
       if (core) doubleClickCheck(core); // a double click on a row still opens the table's flat copy
@@ -343,16 +281,6 @@ export function createCoreTables(
       return true;
     },
     rowDragging: () => rowDrag !== null,
-    rowDragTo(ray: THREE.Ray): void {
-      if (!rowDrag) return;
-      const s = store.get();
-      const ent = s.activeCore !== null ? entries.get(s.activeCore) : undefined;
-      const p = ent?.view.wallPoint(ray);
-      if (!p) return;
-      const t = ((p.x + sz.x / 2) / sz.x) * ens.T - 0.5;
-      // the row's content follows the mouse: moving it right by d steps means δ − d
-      setManualDelta(rowDrag.e, Math.round(rowDrag.delta - (t - rowDrag.t)));
-    },
     rowRelease(): void {
       rowDrag = null;
     },

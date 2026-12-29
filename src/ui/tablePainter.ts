@@ -4,7 +4,7 @@
 //          time →                                   over time · max
 //   runs  t0 t5 …                                   ┌──┐
 //   over runs · mean ▕█████ strip (member first) ███▏│██│ = 0.83
-//   ┃┃ m01 ▕ grid: run × time, the picked voxel ▏ δ  ┌──┐
+//   ┃┃ m01 ▕ grid: run × time, the picked voxel ▏    ┌──┐
 //   ┃┃ m02 ▕ value of each run at each step      ▏    │██│ column (time first)
 //   MF TF                                              └──┘
 //   Γ +0.57          core 1
@@ -35,7 +35,6 @@ export interface TableData {
   tf: number;
   rho: RunOp;
   sigma: TimeOp;
-  deltas: number[];
   /** colour scales: the data's top, the strip's, the final cell's */
   dataMax: number;
   stripMax: number;
@@ -100,7 +99,6 @@ const DIM = 'rgb(184,194,214)';
 const MF_COL = 'rgb(107,194,255)';
 const TF_COL = 'rgb(255,158,66)';
 const VIOLET = 'rgb(199,133,255)';
-const DELTA_HEAD = 'rgb(255,189,71)';
 const FONT = "'Segoe UI', system-ui, sans-serif";
 /** one UI pixel of Unity's table labels, as a share of W (a label 80 px wide = 0.12 W) */
 const UI_PX = 0.0015;
@@ -390,22 +388,6 @@ export class TablePainter {
         'right',
         'middle',
       );
-    // each run's δ, in its own column right of the grid: warm = later, cool = earlier, grey = none
-    const dx = W / 2 + pad * 3.5;
-    for (let e = 0; e < M; e++) {
-      const dv = d.deltas[e];
-      const col = dv > 0.005 ? [255, 148, 64] : dv < -0.005 ? [107, 184, 255] : [184, 189, 199];
-      text(
-        Math.abs(dv) < 0.005 ? '0' : (dv > 0 ? '+' : '−') + Math.abs(dv).toFixed(2),
-        dx,
-        WH * (1 - (e + 0.5) / M),
-        rgba(col, d.runOn[e] ? 1 : 0.4),
-        13,
-        'left',
-        'middle',
-      );
-    }
-    text('δ', dx, WH + pad * 0.5, DELTA_HEAD, 14, 'left', 'bottom', 800);
     const hdr = WH + (d.timeFirst ? 0 : L.rowGap + L.rowH);
     if (!d.timeFirst)
       text(

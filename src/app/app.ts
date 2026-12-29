@@ -16,13 +16,12 @@ import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
 import { centroid } from '../stats/centroid';
 import { presetOps, questionView } from '../stats/questions';
-import { deltaOf, noDelta } from '../stats/slide';
 import { createChainCards, slotKinds, type SlotKind } from '../ui/chainCards';
 import { h } from '../ui/dom';
 import { createRunCards } from '../ui/runCards';
 import { createSettingsPanel } from '../ui/settingsPanel';
 import { createTimeline } from '../ui/timeline';
-import { Computer, questionInputs, type Computed, type Stage } from './compute';
+import { Computer, type Computed, type Stage } from './compute';
 import { createCoreTables } from './coreTables';
 import { attachInput } from './input';
 import { arrowEnds, cropHandle, createPicker, offsetQuat, visualAxis } from './picker';
@@ -141,28 +140,6 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     resetTurn: () => store.set({ yaw: 0, pitch: 0 }),
     computeAlignment: () => aligner.compute(),
     fitView: () => scene.resetMain(),
-    // the slides (δ): fitted with the question engine at the active core (Unity's κ̂ fit / δ̂ free / Reset)
-    autoKappa: () => {
-      const s = store.get();
-      const r = computer.questions.autoKappa(questionInputs(s, ens.T, pickVoxel(s)));
-      if (!r) return store.set({ deltaNote: computer.questions.note });
-      store.set({
-        delta: { ...s.delta, kappa: r.kappa, p0: r.p0, extra: new Array(ens.M).fill(0), blend: 1 },
-        deltaSource: 'kappa',
-        deltaNote: computer.questions.note,
-      });
-    },
-    autoDelta: () => {
-      const s = store.get();
-      const extra = computer.questions.autoDelta(questionInputs(s, ens.T, pickVoxel(s)));
-      store.set({
-        delta: { ...s.delta, kappa: 0, blend: 1, extra },
-        deltaSource: 'auto',
-        deltaNote: computer.questions.note,
-      });
-    },
-    resetDelta: () =>
-      store.set({ delta: noDelta(ens.M, ens.params), deltaNote: '', deltaSource: 'none' }),
     // the Analysis tab
     showData: () => store.set({ question: -1, analytical: false, bento: false }),
     askAnalytical: () => {
@@ -215,58 +192,24 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         gapView: 'gap', // a new question starts on its answer
         deltaNote: '',
       });
-      if (o.slides === 'autoDelta') actions.autoDelta();
-      else if (o.slides === 'autoKappa') actions.autoKappa();
-      else if (o.slides === 'reset') actions.resetDelta();
-      if (o.slides === 'autoDelta' || o.slides === 'autoKappa') {
-        // the current step moves to the aligned event
-        const s = store.get();
-        const t = computer.questions.alignedEventTime(questionInputs(s, ens.T, pickVoxel(s)));
-        if (t >= 0) store.set({ time: t });
-      }
+      // runs are never slid in time: a preset's slide setting is not applied
     },
     showBento: () => store.set({ bento: true, question: -1, analytical: false }),
   };
   const panel = createSettingsPanel(store, ens, actions, computer.questions);
-  const chain = createChainCards(
-    store,
-    scene,
-    ens.params,
-    ens.T,
-    ens.runNames,
-    ens.meta.data_max,
-    actions,
-  );
+  const chain = createChainCards(store, scene, ens.T, ens.runNames, ens.meta.data_max);
   root.append(runCards.root, timeline.root, panel.root);
 
   // ---- cores
   let nextCoreId = 1;
-  const tables = createCoreTables(store, ens, scene, viewer.toScreen);
+  const tables = createCoreTables(store, ens, scene);
   const bento = new BentoView(RUN_PALETTE);
   viewer.scene.add(bento.group);
-  let bentoDrag: { x: number; kappa: number } | null = null;
   const bentoInput = {
     press(ndc: THREE.Vector2) {
       const ray = worldRay(viewer.camera, ndc);
-      const e = bento.under(ray);
-      bento.selected = e;
-      bentoDrag = null;
-      const x = bento.xOn(ray);
-      if (e >= 0 && x !== null) bentoDrag = { x, kappa: store.get().delta.kappa };
+      bento.selected = bento.under(ray);
       pending = true;
-    },
-    drag(ndc: THREE.Vector2) {
-      const x = bento.xOn(worldRay(viewer.camera, ndc));
-      if (!bentoDrag || x === null || bento.selected < 0) return;
-      // drag right / left: κ up / down in steps of 0.1 (one whole box = 10); every run shears by it
-      const k =
-        bentoDrag.kappa + ((x - bentoDrag.x) * 10) / Math.max(bento.boxWidth(bento.selected), 1e-4);
-      const s = store.get();
-      const d =
-        s.delta.blend < 1e-3 ? { ...s.delta, blend: 1, extra: new Array(ens.M).fill(0) } : s.delta;
-      const kappa = Math.round(k / 0.1) * 0.1;
-      if (Math.abs(kappa - d.kappa) > 1e-6)
-        store.set({ delta: { ...d, kappa }, deltaSource: 'manual' });
     },
     hover(ndc: THREE.Vector2) {
       const e = bento.under(worldRay(viewer.camera, ndc));
@@ -327,7 +270,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     },
     onCorePress: (core) => tables.doubleClickCheck(core),
     rowPress: (ray, hitsVolume) => tables.rowPress(ray, hitsVolume),
-    rowDrag: (ray) => tables.rowDragTo(ray),
+    rowDrag: () => {}, // a run's row is not shifted in time
     rowRelease: () => tables.rowRelease(),
     rowHover: (ray) => tables.rowHoverAt(ray),
     tableUnder: (ray) => tables.tableUnder(ray),
@@ -339,11 +282,10 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       if (store.get().bento) bentoInput.press(ndc);
       else picker.press(ndc);
     },
-    drag: (ndc) => (store.get().bento ? bentoInput.drag(ndc) : picker.drag(ndc)),
-    release: () => {
-      bentoDrag = null;
-      picker.release();
+    drag: (ndc) => {
+      if (!store.get().bento) picker.drag(ndc); // dragging a Bento box does nothing
     },
+    release: () => picker.release(),
     hover: (ndc) => (store.get().bento ? bentoInput.hover(ndc) : picker.hover(ndc)),
     turn: (dYaw, dPitch) =>
       store.set((s) => ({
@@ -462,7 +404,11 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       }
       const fromPresence = shownMeans === 'presence';
       shownMeans = want;
-      ens.source = { bytes: want === 'travel' ? travel!.bytes : velocity.speed8, lo: 0, k: 1 / 255 };
+      ens.source = {
+        bytes: want === 'travel' ? travel!.bytes : velocity.speed8,
+        lo: 0,
+        k: 1 / 255,
+      };
       store.set({ velocityNote: velocityNote() });
       if (fromPresence) {
         windowBefore = store.get().windowOn;
@@ -574,8 +520,6 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     switch (kind) {
       case 'original':
         return c.original;
-      case 'delta':
-        return c.slid;
       case 'runs':
         return s.timeFirst ? c.final : c.first;
       case 'time':
@@ -827,8 +771,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       vMax: Math.max(ens.meta.data_max, 1e-6) * s.brightAt,
     };
     for (let e = 0; e < ens.M; e++) {
-      const d = deltaOf(s.delta, ens.params, e);
-      const key = JSON.stringify([steps, d, s.windowOn, s.windowLo, s.windowHi, s.dataVersion]);
+      const key = JSON.stringify([steps, s.windowOn, s.windowLo, s.windowHi, s.dataVersion]);
       bento.setCell(
         e,
         key,
@@ -843,7 +786,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         },
         [ens.X, ens.Y, ens.Z],
         look(stage),
-        { name: ens.runNames[e], colour: runColour(e), kappa: s.delta.kappa, delta: d },
+        { name: ens.runNames[e], colour: runColour(e) },
       );
     }
   }

@@ -1,7 +1,6 @@
 // bentoView.ts — the Bento box (Analysis → DATA VIEW → Bento box), as in the Unity viewer: one volume per run in a
-// grid of cells, each run slid by its δ, over the timeline's steps (with the trail), the strongest value per voxel.
-// Under each box: the run's name, κ and its δ. Hover = a faint frame round the cell, press = selected;
-// drag left / right = κ down / up (one whole box = 10, in steps of 0.1): every run shears by it.
+// grid of cells, over the timeline's steps (with the trail), the strongest value per voxel.
+// Under each box: the run's name. Hover = a faint frame round the cell, press = selected.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { VolumeView } from './volumeView';
@@ -9,8 +8,6 @@ import { VolumeView } from './volumeView';
 export interface BentoCellInfo {
   name: string;
   colour: string;
-  kappa: number;
-  delta: number;
 }
 
 interface Cell {
@@ -105,23 +102,12 @@ export class BentoView {
       c.view.setValues(make(), dims[0], dims[1], dims[2]);
     }
     c.view.setLook(look);
-    const ds =
-      Math.abs(info.delta) < 0.005
-        ? '0'
-        : (info.delta > 0 ? '+' : '−') +
-          (Math.abs(info.delta - Math.round(info.delta)) < 0.005
-            ? Math.abs(Math.round(info.delta)).toString()
-            : Math.abs(info.delta).toFixed(1));
     const el = c.label.element;
     el.classList.toggle('chosen', e === this.selected);
     el.replaceChildren(
       Object.assign(document.createElement('span'), {
         textContent: info.name,
         style: `color:${info.colour}`,
-      }),
-      Object.assign(document.createElement('span'), {
-        className: 'quiet',
-        textContent: `     κ ${info.kappa.toFixed(1)}   ·   δ ${ds}`,
       }),
     );
   }

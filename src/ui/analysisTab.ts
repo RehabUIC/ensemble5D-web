@@ -5,8 +5,7 @@
 //   ANSWER             how to read the volume
 //   COMPOSITION        the formula, notes, the colour scale ends and θ, hide noise, the frac threshold
 //   PICKED VOXEL       its member-first / time-first values; outliers and κ(x) (per-voxel); no-signal / flagged (Q4)
-//   SLIDES             κ, p0, blend, fit radius; κ̂ fit · δ̂ free · Reset
-//   RESIDUAL ENERGY    E_e of every run, flagged runs in red
+//   RESIDUAL ENERGY    E_e of every run (fit radius), flagged runs in red
 import type { Store } from '../app/store';
 import { litRuns, questionMode, type ViewState } from '../app/state';
 import type { Ensemble } from '../data/ensemble';
@@ -25,9 +24,6 @@ export interface AnalysisActions {
   askAnalytical: () => void;
   askQuestion: (i: number) => void;
   showBento: () => void;
-  autoKappa: () => void;
-  autoDelta: () => void;
-  resetDelta: () => void;
 }
 
 export function analysisTab(
@@ -66,33 +62,6 @@ export function analysisTab(
     ens.meta.data_max,
     ens.meta.data_max / 200,
   );
-  const kappa = sliderOf(
-    store,
-    (s) => s.delta.kappa,
-    (v) => store.set((s) => ({ delta: { ...s.delta, kappa: v }, deltaSource: 'manual' })),
-    (v) => `κ ${v.toFixed(2)} steps per unit p`,
-    -20,
-    20,
-    0.05,
-  );
-  const p0 = sliderOf(
-    store,
-    (s) => s.delta.p0,
-    (v) => store.set((s) => ({ delta: { ...s.delta, p0: v }, deltaSource: 'manual' })),
-    (v) => `p0 ${v.toFixed(2)}`,
-    q.pMin,
-    Math.max(q.pMax, q.pMin + 1e-3),
-    (q.pMax - q.pMin) / 200 || 0.001,
-  );
-  const blend = sliderOf(
-    store,
-    (s) => s.delta.blend,
-    (v) => store.set((s) => ({ delta: { ...s.delta, blend: v }, deltaSource: 'manual' })),
-    (v) => `blend ${v.toFixed(2)}   (0 = raw, 1 = fully aligned)`,
-    0,
-    1,
-    0.01,
-  );
   const radius = sliderOf(
     store,
     (s) => s.fitRadius,
@@ -101,13 +70,6 @@ export function analysisTab(
     0,
     8,
     1,
-  );
-  const fitBtns = h(
-    'div',
-    { class: 'btnrow' },
-    h('button', { class: 'btn', onclick: act.autoKappa }, 'κ̂ fit'),
-    h('button', { class: 'btn', onclick: act.autoDelta }, 'δ̂ free'),
-    h('button', { class: 'btn', onclick: act.resetDelta }, 'Reset'),
   );
   const group = h(
     'div',
@@ -124,19 +86,9 @@ export function analysisTab(
     picked,
     perVoxel,
     noSignal,
-    h('div', { class: 'section' }, 'Slides'),
-    h(
-      'div',
-      { class: 'note' },
-      'δ_e = blend · ( κ (p_e − p0) + extra_e )   applied to every run before the statistics',
-    ),
-    kappa.el,
-    p0.el,
-    blend.el,
-    radius.el,
-    fitBtns,
     slideNote,
     h('div', { class: 'section' }, 'Residual energy  E_e'),
+    radius.el,
     residual,
   );
 
@@ -155,7 +107,7 @@ export function analysisTab(
       ? s.mfRho === 'frac' || s.tfRho === 'frac'
       : s.question >= 0 && s.qRho === 'frac';
     frac.el.style.display = fracOn ? '' : 'none';
-    [hideNoise, frac, kappa, p0, blend, radius].forEach((c) => c.sync(s));
+    [hideNoise, frac, radius].forEach((c) => c.sync(s));
     if (!asking || !q.in) return;
     // the texts follow the engine's last evaluation
     const key = JSON.stringify([
@@ -174,7 +126,6 @@ export function analysisTab(
       q.theta,
       q.note,
       s.time,
-      s.delta,
       q.resE,
     ]);
     if (key === lastKey) return;
@@ -203,7 +154,7 @@ export function analysisTab(
         l.flagged,
       );
     }
-    const note = s.deltaNote || q.note;
+    const note = q.note;
     slideNote.textContent = note;
     slideNote.style.display = note ? '' : 'none';
     residual.replaceChildren(
