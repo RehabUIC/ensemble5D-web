@@ -1,4 +1,5 @@
 // analysisTab.ts — the Analysis tab of the settings panel (the Unity viewer's RunTimeGridQuestionsUI):
+//   ASK (AI)           a question in plain words: the AI sets the Analytical view and explains (askPanel.ts)
 //   DATA VIEW          Show the data · Analytical view · Bento box
 //   EXAMPLE QUESTIONS  the seven presets and the per-voxel timing question; a click shows its answer on the big volume
 //   while a question is shown:
@@ -16,10 +17,11 @@ import {
   PRESET_READ,
   type Questions,
 } from '../stats/questions';
+import { createAskPanel, type AskActions } from './askPanel';
 import { check, custom, section, sliderOf, type Control } from './controls';
 import { h } from './dom';
 
-export interface AnalysisActions {
+export interface AnalysisActions extends AskActions {
   showData: () => void;
   askAnalytical: () => void;
   askQuestion: (i: number) => void;
@@ -163,6 +165,8 @@ export function analysisTab(
   };
 
   return [
+    section('Ask (AI)'),
+    custom(createAskPanel(act)),
     section('Data view'),
     custom(h('div', { class: 'stack' }, showData, analytical, bento)),
     section('Example questions'),

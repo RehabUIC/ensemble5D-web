@@ -14,6 +14,7 @@ import { travelFromFlow, type Travel } from '../data/travel';
 import { createTabSync } from './tabSync';
 import { createViewer } from '../render/viewer';
 import { styleIndex } from '../render/volumeView';
+import type { Plan } from '../ask/ask';
 import { centroid } from '../stats/centroid';
 import { presetOps, questionView } from '../stats/questions';
 import { createChainCards, slotKinds, type SlotKind } from '../ui/chainCards';
@@ -195,6 +196,34 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       // runs are never slid in time: a preset's slide setting is not applied
     },
     showBento: () => store.set({ bento: true, question: -1, analytical: false }),
+    // Ask (AI): the plan sets the Analytical view's two boxes (left time first, right member first), all steps
+    applyPlan: (p: Plan) =>
+      store.set({
+        analytical: true,
+        question: -1,
+        bento: false,
+        showStats: true,
+        tfRho: p.over_runs,
+        mfRho: p.over_runs,
+        tfSigma: p.over_time,
+        mfSigma: p.over_time,
+        leftTimeFirst: true,
+        rightTimeFirst: false,
+        gapView: p.show === 'TF' ? 'tf' : p.show === 'MF' ? 'mf' : 'gap',
+        timelineMode: 'all',
+      }),
+    numbers: () => {
+      const s = store.get();
+      const voxel = pickVoxel(s);
+      computer.answer(s, voxel); // the engine's picked-voxel values follow these settings
+      return {
+        voxel,
+        runs: litRuns(s).length,
+        steps: litSteps(s, ens.T).length,
+        tf: computer.questions.pickTF,
+        mf: computer.questions.pickMF,
+      };
+    },
   };
   const panel = createSettingsPanel(store, ens, actions, computer.questions);
   const chain = createChainCards(store, scene, ens.T, ens.runNames, ens.meta.data_max);
