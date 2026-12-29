@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ask Crossfold - prototype</title>
+<style>
+  :root { --bg:#0f1115; --panel:#1a1d24; --text:#ffffff; --muted:#b8c0cc; --accent:#4da3ff; --ok:#3ddc84; --warn:#ffb020; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font: 600 16px/1.5 "Segoe UI", Arial, sans-serif; }
+  header { padding:18px 28px; border-bottom:1px solid #2a2f3a; }
+  h1 { margin:0; font-size:24px; font-weight:800; }
+  header p { margin:4px 0 0; color:var(--muted); font-weight:500; }
+  main { display:grid; grid-template-columns: 1fr 1fr; gap:20px; padding:20px 28px; }
+  .panel { background:var(--panel); border-radius:10px; padding:18px 20px; }
+  h2 { margin:0 0 12px; font-size:18px; font-weight:800; }
+  .cases button, #ask { font: 700 15px "Segoe UI", Arial; border:0; border-radius:8px; padding:9px 16px; cursor:pointer; }
+  .cases button { background:#2a2f3a; color:var(--text); margin-right:8px; }
+  .cases button.active { background:var(--accent); color:#000; }
+  #ask { background:var(--accent); color:#000; }
+  #ask:disabled { opacity:.5; cursor:wait; }
+  svg text { fill:var(--muted); font: 600 13px "Segoe UI", Arial; }
+  .legend span { display:inline-block; margin-right:16px; font-weight:700; }
+  .legend i { display:inline-block; width:14px; height:4px; margin-right:6px; vertical-align:middle; }
+  label { display:block; margin:14px 0 6px; color:var(--muted); }
+  input[type=text] { width:100%; padding:11px 12px; font: 600 16px "Segoe UI", Arial; background:#0f1115; color:var(--text); border:2px solid #2a2f3a; border-radius:8px; }
+  input[type=text]:focus { outline:none; border-color:var(--accent); }
+  .row { display:flex; gap:10px; margin-top:10px; }
+  .examples button { background:none; border:1px solid #3a4150; color:var(--muted); border-radius:6px; padding:5px 9px; margin:6px 6px 0 0; font: 600 13px "Segoe UI", Arial; cursor:pointer; }
+  .out { margin-top:18px; }
+  .out div { margin-bottom:12px; }
+  .k { color:var(--muted); font-size:13px; text-transform:uppercase; letter-spacing:.05em; }
+  .v { font-size:16px; }
+  #answer { font-size:19px; font-weight:700; line-height:1.45; }
+  #numbers { font-family: Consolas, monospace; font-size:14px; white-space:pre-wrap; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); }
+  #toggle { margin-top:10px; color:var(--muted); font-weight:600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ask Crossfold</h1>
+  <p>Question &rarr; plan (crossfold model) &rarr; real computation &rarr; explanation (qwen3:8b) &rarr; number check. Runs locally with Ollama.</p>
+</header>
+<main>
+  <section class="panel">
+    <h2>Toy ensemble: 3 members &times; 7 time steps</h2>
+    <div class="cases">
+      <button data-case="A" class="active">Case A: same strength, different timing</button>
+      <button data-case="B">Case B: same timing, different strength</button>
+    </div>
+    <svg id="chart" viewBox="0 0 560 300" width="100%"></svg>
+    <div class="legend" id="legend"></div>
+    <div id="toggle"><label style="display:inline"><input type="checkbox" id="showAligned"> Show members after alignment</label></div>
+  </section>
+
+  <section class="panel">
+    <h2>Ask a question</h2>
+    <label for="server" style="margin-top:0">Ollama address (keep localhost on your own laptop; paste the tunnel address otherwise)</label>
+    <input type="text" id="server" value="http://localhost:11434">
+    <input type="text" id="q" placeholder="e.g. Do the runs peak at the same time?">
+    <div class="examples" id="examples"></div>
+    <div class="row"><button id="ask">Ask</button><span id="status" style="color:var(--muted);align-self:center"></span></div>
+    <div class="out">
+      <div><div class="k">Plan</div><div class="v" id="plan">-</div></div>
+      <div><div class="k">Numbers (computed, no AI)</div><div class="v" id="numbers">-</div></div>
+      <div><div class="k">Answer</div><div id="answer">-</div></div>
+      <div><div class="k">Check</div><div class="v" id="check">-</div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const DEFAULT_OLLAMA = "http://localhost:11434";
+const ollamaBase = () => (document.getElementById("server").value.trim() || DEFAULT_OLLAMA).replace(/\/+$/, "");
+const PLANNER = "crossfold", WRITER = "qwen3:8b", T = 7;
+const COLORS = ["#4da3ff", "#ff6b6b", "#3ddc84"];
+const MEASURES = ["timing_gap", "magnitude_spread", "order_gap", "typical_value"];
+
+// ---------- toy data
+const bump = (p, a, w = 1) => Array.from({length: T}, (_, t) => a * Math.exp(-0.5 * ((t - p) / w) ** 2));
+const CASES = {
+  A: [bump(1, 1), bump(3, 1), bump(5, 1)],
+  B: [bump(3, 0.6), bump(3, 1), bump(3, 1.4)],
+};
+let current = "A";
+
+// ---------- math
+const argmax = a => a.indexOf(Math.max(...a));
+const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
+const std = a => { const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); };
+const r3 = x => Math.round(x * 1000) / 1000;
+
+function alignFree(F) {
+  const peaks = F.map(argmax);
+  const ref = [...peaks].sort((a, b) => a - b)[Math.floor(peaks.length / 2)];
+  const delta = peaks.map(p => p - ref);
+  const G = F.map((row, e) => Array.from({length: T}, (_, t) => {
+    const s = t + delta[e]; return s >= 0 && s < T ? row[s] : NaN; }));
+  const keep = [...Array(T).keys()].filter(t => G.every(row => !isNaN(row[t])));  // rule R2
+  return {G: G.map(row => keep.map(t => row[t])), Gfull: G, delta};
+}
+function stats(F) {
+  const maxes = F.map(r => Math.max(...r));
+  const meanCurve = F[0].map((_, t) => mean(F.map(r => r[t])));
+  const tf = mean(maxes), mf = Math.max(...meanCurve);
+  return {tf, mf, timing_gap: tf - mf, magnitude_spread: std(maxes),
+          peak_times: F.map(argmax), peak_strengths: maxes, meanCurve};
+}
+function compute(F, p) {
+  const raw = stats(F), {G, delta} = alignFree(F), al = stats(G);
+  const facts = {peak_time_of_each_member: raw.peak_times,
+                 peak_strength_of_each_member: raw.peak_strengths.map(r3)};
+  const use = p.align === "free" ? al : raw;
+  if (p.measure === "timing_gap") {
+    facts.timing_gap = r3(raw.timing_gap);
+    facts.timing_gap_after_alignment = r3(al.timing_gap);
+    facts.best_shift_per_member = delta;
+  } else if (p.measure === "magnitude_spread") {
+    facts.magnitude_spread = r3(use.magnitude_spread);
+  } else if (p.measure === "order_gap") {
+    facts.time_first_value = r3(use.tf); facts.member_first_value = r3(use.mf);
+    facts.order_gap = r3(use.timing_gap);
+  } else {
+    facts.average_peak_value = r3(Math.max(...use.meanCurve));
+    if (p.align === "free") { facts.note = "members were aligned in time before averaging"; facts.best_shift_per_member = delta; }
+  }
+  return {facts, raw, al, delta};
+}
+function interpret(raw, al, delta, p) {
+  const out = [];
+  out.push(raw.timing_gap > 0.1 ? "members peak at different times" : "members peak at about the same time");
+  out.push(raw.magnitude_spread > 0.1 ? "members reach different peak strengths" : "members reach similar peak strengths");
+  if (raw.timing_gap > 0.1 && al.timing_gap < 0.05) {
+    const moves = delta.map((d, e) => d === 0 ? null : `member ${e + 1} peaks ${Math.abs(d)} steps ${d < 0 ? "early" : "late"}`).filter(Boolean);
+    out.push(`${moves.join(" and ")}; shifting them lines the members up and closes the timing gap`);
+  }
+  if (p.measure === "typical_value" && p.align === "none" && raw.timing_gap > 0.1)
+    out.push("the plain average blurs the peak because members are out of sync");
+  return out;
+}
+function checkNumbers(answer, facts) {
+  const allowed = new Set();
+  const collect = v => { if (typeof v === "number") { allowed.add(r3(v)); allowed.add(r3(Math.abs(v))); }
+                         else if (Array.isArray(v)) v.forEach(collect); };
+  Object.values(facts).forEach(collect);
+  for (let i = 0; i <= T; i++) allowed.add(i);
+  const found = (answer.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+  return found.filter(x => ![...allowed].some(a => Math.abs(r3(x) - a) < 0.0015));
+}
+
+// ---------- Ollama
+async function ollama(model, messages, asJson) {
+  const body = {model, messages, stream: false, think: false, options: {temperature: 0}};
+  if (asJson) body.format = "json";
+  const res = await fetch(ollamaBase() + "/api/chat", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if (!res.ok) throw new Error(`Ollama error ${res.status}: ${await res.text()}`);
+  return (await res.json()).message.content.trim();
+}
+async function plan(q) {
+  let p = {};
+  try { p = JSON.parse(await ollama(PLANNER, [{role: "user", content: q}], true)); } catch (e) { if (e.message.startsWith("Ollama")) throw e; }
+  return {measure: MEASURES.includes(p.measure) ? p.measure : "typical_value",
+          align: ["none", "free"].includes(p.align) ? p.align : "none"};
+}
+const WRITER_SYSTEM = "You explain ensemble visualization results to a scientist. Use ONLY the facts and findings given. " +
+  "Never add numbers that are not in the facts. Do not write lists or brackets of numbers; describe shifts in words. " +
+  "Answer the question in 1-2 plain sentences.";
+const explain = (q, facts, findings) => ollama(WRITER, [
+  {role: "system", content: WRITER_SYSTEM},
+  {role: "user", content: `Question: ${q}\nFacts: ${JSON.stringify(facts)}\nFindings: ${JSON.stringify(findings)}`}]);
+
+// ---------- chart
+function draw() {
+  const svg = document.getElementById("chart"), F = CASES[current];
+  const aligned = document.getElementById("showAligned").checked;
+  const data = aligned ? alignFree(F).Gfull : F;
+  const W = 560, H = 300, L = 50, R = 20, Tp = 20, B = 40;
+  const x = t => L + t * (W - L - R) / (T - 1), y = v => H - B - v / 1.5 * (H - Tp - B);
+  let s = "";
+  for (const v of [0, 0.5, 1, 1.5]) s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#2a2f3a"/><text x="${L - 10}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  for (let t = 0; t < T; t++) s += `<text x="${x(t)}" y="${H - B + 22}" text-anchor="middle">t=${t}</text>`;
+  data.forEach((row, e) => {
+    const pts = row.map((v, t) => isNaN(v) ? null : `${x(t)},${y(v)}`).filter(Boolean).join(" ");
+    s += `<polyline points="${pts}" fill="none" stroke="${COLORS[e]}" stroke-width="3.5"/>`;
+    row.forEach((v, t) => { if (!isNaN(v)) s += `<circle cx="${x(t)}" cy="${y(v)}" r="4.5" fill="${COLORS[e]}"/>`; });
+  });
+  svg.innerHTML = s;
+  document.getElementById("legend").innerHTML = COLORS.map((c, e) => `<span><i style="background:${c}"></i>Member ${e + 1}</span>`).join("");
+}
+
+// ---------- UI
+const EXAMPLES = ["Do the runs peak at the same time?", "Ignoring timing, do members differ in strength?",
+                  "Does the order of averaging matter?", "What does the average run look like?"];
+document.getElementById("examples").innerHTML = EXAMPLES.map(e => `<button>${e}</button>`).join("");
+document.querySelectorAll("#examples button").forEach(b => b.onclick = () => { document.getElementById("q").value = b.textContent; ask(); });
+document.querySelectorAll(".cases button").forEach(b => b.onclick = () => {
+  current = b.dataset.case;
+  document.querySelectorAll(".cases button").forEach(x => x.classList.toggle("active", x === b));
+  draw();
+});
+document.getElementById("showAligned").onchange = draw;
+document.getElementById("ask").onclick = ask;
+document.getElementById("q").addEventListener("keydown", e => { if (e.key === "Enter") ask(); });
+
+async function ask() {
+  const q = document.getElementById("q").value.trim(); if (!q) return;
+  const btn = document.getElementById("ask"), st = document.getElementById("status");
+  btn.disabled = true; st.textContent = "Planning...";
+  ["plan", "numbers", "answer", "check"].forEach(id => document.getElementById(id).textContent = "...");
+  try {
+    const p = await plan(q);
+    document.getElementById("plan").textContent = `${p.measure}, align = ${p.align}`;
+    const {facts, raw, al, delta} = compute(CASES[current], p);
+    document.getElementById("numbers").textContent = JSON.stringify(facts, null, 1);
+    st.textContent = "Writing explanation...";
+    const answer = await explain(q, facts, interpret(raw, al, delta, p));
+    document.getElementById("answer").textContent = answer;
+    const bad = checkNumbers(answer, facts), c = document.getElementById("check");
+    c.className = "v " + (bad.length ? "warn" : "ok");
+    c.textContent = bad.length ? `WARNING: numbers not in the facts: ${bad.join(", ")}` : "OK: every number comes from the computed facts";
+    st.textContent = "";
+  } catch (e) {
+    st.textContent = "";
+    document.getElementById("answer").textContent = "Could not reach Ollama at " + ollamaBase() + ". Is it running, and is OLLAMA_ORIGINS set? (" + e.message + ")";
+  }
+  btn.disabled = false;
+}
+try { const s = localStorage.getItem("ollamaServer"); if (s) document.getElementById("server").value = s; } catch (e) {}
+document.getElementById("server").addEventListener("change", e => { try { localStorage.setItem("ollamaServer", e.target.value.trim()); } catch (err) {} });
+draw();
+</script>
+</body>
+</html>
