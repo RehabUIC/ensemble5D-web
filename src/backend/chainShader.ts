@@ -43,6 +43,9 @@ export const SIGMA_ID = {
   frac: 5,
   argmax: 6,
   scrub: 7,
+  range: 8,
+  rise: 9,
+  onset: 10,
 };
 /** in `whole`: a run slid off its time range at this step */
 export const GONE = 0xffffffff;
@@ -241,6 +244,9 @@ fn sigmaOf(op: u32, a: ptr<function, List>, has: ptr<function, Flags>, n: u32, n
   var peak = 0.0;   // the value at the peak's step: a later step takes the peak only when it is above it
   var arg = 0u;
   var over = 0u;
+  var first = -1;   // onset: the first step above h
+  var prev = 0.0;   // rise: the value at the last step that has one
+  var rise = 0.0;
   for (var j = 0u; j < n; j++) {
     if (!(*has)[j]) { continue; }
     let x = (*a)[j];
@@ -248,6 +254,9 @@ fn sigmaOf(op: u32, a: ptr<function, List>, has: ptr<function, Flags>, n: u32, n
       peak = x;
       arg = j;
     }
+    if (first < 0 && above(x, job.h)) { first = i32(j); }
+    if (cnt > 0u && x - prev > rise) { rise = x - prev; }
+    prev = x;
     if (cnt == 0u || x > mx) { mx = x; }
     if (cnt == 0u || x < mn) { mn = x; }
     if (above(x, job.h)) { over++; }
@@ -274,6 +283,16 @@ fn sigmaOf(op: u32, a: ptr<function, List>, has: ptr<function, Flags>, n: u32, n
       // when the peak comes: (position + 1) / steps
       if (mx > 1e-6) {
         r = some(f32(arg + 1u) / f32(n));
+      } else if (noPeakZero) {
+        r = some(0.0);
+      }
+    }
+    case 8u { r = some(mx - mn); }
+    case 9u { r = some(rise); }
+    case 10u {
+      // when the value first rises above h, as argmax: (position + 1) / steps
+      if (first >= 0) {
+        r = some(f32(first + 1) / f32(n));
       } else if (noPeakZero) {
         r = some(0.0);
       }

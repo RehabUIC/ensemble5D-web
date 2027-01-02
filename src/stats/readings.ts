@@ -364,6 +364,153 @@ const READ: Record<TimeKey, Record<RunKey, Entry>> = {
     ],
     one: 'how much of the time {run} is above h',
   },
+  range: {
+    mean: [
+      'where the mean over runs swings most over time',
+      'where runs change a lot over time, on average',
+    ],
+    max: [
+      'where the highest run of each moment swings most over time',
+      'where at least one run changes a lot over time',
+    ],
+    min: [
+      'where the level shared by all runs swings over time',
+      'where even the steadiest run changes a lot over time',
+    ],
+    median: [
+      'where the typical run of each moment swings over time',
+      'where the typical run changes a lot over time',
+    ],
+    std: [
+      'where disagreement among runs comes and goes',
+      'where runs differ in how much they change over time',
+    ],
+    iqr: [
+      'where the robust spread among runs comes and goes',
+      'where the middle half of the runs differ in how much they change',
+    ],
+    mad: [
+      'where the runs’ distance from the median run comes and goes',
+      'where runs differ in how much they change (robust to one odd run)',
+    ],
+    p10: [
+      'where the low end of the runs swings over time',
+      'where almost all runs (90%) change a lot over time',
+    ],
+    p90: [
+      'where the high end of the runs swings over time',
+      'where the most active runs (top 10%) change a lot over time',
+    ],
+    modes: [
+      'where the number of groups the runs form changes over time',
+      'how many groups the runs’ amounts of change form',
+    ],
+    frac: [
+      'where the share of runs above h changes over time',
+      'the share of runs whose change over time is above h',
+    ],
+    slope: [
+      'where the dependence on the parameter p changes over time',
+      'where the amount of change depends on the parameter p',
+    ],
+    one: 'where {run} changes a lot over time',
+  },
+  rise: {
+    mean: [
+      'where the mean over runs jumps up sharply at some step',
+      'where runs jump up sharply, on average (each at its own time)',
+    ],
+    max: [
+      'where the highest run of each moment jumps up sharply',
+      'where at least one run jumps up sharply',
+    ],
+    min: [
+      'where the level shared by all runs jumps up sharply',
+      'where every run jumps up sharply at some time',
+    ],
+    median: [
+      'where the typical run of each moment jumps up sharply',
+      'where the typical run jumps up sharply',
+    ],
+    std: [
+      'where disagreement among runs grows suddenly',
+      'where runs differ in how suddenly they rise',
+    ],
+    iqr: [
+      'where the robust spread among runs grows suddenly',
+      'where the middle half of the runs differ in how suddenly they rise',
+    ],
+    mad: [
+      'where the runs’ distance from the median run grows suddenly',
+      'where runs differ in how suddenly they rise (robust to one odd run)',
+    ],
+    p10: [
+      'where the low end of the runs jumps up sharply',
+      'where almost all runs (90%) rise sharply at some time',
+    ],
+    p90: [
+      'where the high end of the runs jumps up sharply',
+      'where the fastest-rising runs (top 10%) jump up sharply',
+    ],
+    modes: [
+      'where the number of groups the runs form jumps up',
+      'how many groups the runs’ sharpest rises form',
+    ],
+    frac: [
+      'where the share of runs above h jumps up sharply',
+      'the share of runs whose sharpest rise is above h',
+    ],
+    slope: [
+      'where the dependence on the parameter p jumps up sharply',
+      'where how suddenly a run rises depends on the parameter p',
+    ],
+    one: 'where {run} jumps up sharply',
+  },
+  onset: {
+    mean: [
+      'when the mean over runs first rises above h',
+      'the average time the runs first rise above h',
+    ],
+    max: ['when any run first rises above h', 'when the last run first rises above h'],
+    min: ['when all runs are first above h together', 'when the first run rises above h'],
+    median: [
+      'when at least half the runs are first above h at once',
+      'the typical time the runs first rise above h',
+    ],
+    std: [
+      'when the disagreement among runs first exceeds h',
+      'how much the runs disagree on when they first rise above h',
+    ],
+    iqr: [
+      'when the robust spread among runs first exceeds h',
+      'how much the middle half of the runs disagree on when they first rise above h',
+    ],
+    mad: [
+      'when the runs’ distance from the median run first exceeds h',
+      'how much the runs disagree on when they first rise above h (robust to one odd run)',
+    ],
+    p10: [
+      'when the low end of the runs first rises above h',
+      'an early onset: 90% of the runs rise above h after it',
+    ],
+    p90: [
+      'when the high end of the runs first rises above h',
+      'a late onset: only 10% of the runs rise above h after it',
+    ],
+    modes: [
+      'when the runs first split into more than h groups',
+      'how many groups the runs’ onset times form (distinct arrivals)',
+    ],
+    frac: [
+      'when the share of runs above h first exceeds h',
+      'the share of runs that first rise above h later than fraction h of the way through',
+    ],
+    slope: [
+      'when the dependence on the parameter p first exceeds h',
+      'how the onset time shifts with the parameter p',
+    ],
+    one: 'when {run} first rises above h',
+  },
 };
 
 /**
@@ -472,6 +619,9 @@ function timeOf(sigma: TimeOp, x: string, ctx: ReadingContext, hText: string): s
   const steps = count(ctx.steps, 'time step');
   if (sigma === 'frac') return `the share of the ${steps} where ${x} is above ${hText}`;
   if (sigma === 'argmax') return `the time step at which ${x} is largest`;
+  if (sigma === 'onset') return `the first time step at which ${x} is above ${hText}`;
+  if (sigma === 'range') return `the range (largest − smallest) of ${x} over the ${steps}`;
+  if (sigma === 'rise') return `the largest rise of ${x} from one shown time step to the next`;
   return `the ${STAT_NAME[sigma]} of ${x} over the ${steps}`;
 }
 
@@ -504,11 +654,15 @@ function quantityOf(r: RouteSpec): string {
   const ofTime =
     r.sigma === 'frac'
       ? 'share of time'
-      : r.sigma === 'argmax'
+      : r.sigma === 'argmax' || r.sigma === 'onset'
         ? 'time step'
         : r.sigma === 'std'
           ? 'spread over time'
-          : null;
+          : r.sigma === 'range'
+            ? 'change over time'
+            : r.sigma === 'rise'
+              ? 'rise per step'
+              : null;
   // the last operation names the result, unless it only passes on what the first one made
   const [last, first] = r.order === 'mf' ? [ofTime, ofRuns] : [ofRuns, ofTime];
   return last ?? first ?? 'data value';
@@ -519,7 +673,7 @@ const PLAIN_TIME: TimeOp[] = ['none', 'mean', 'max', 'min', 'median'];
 
 /** the kind of number the threshold h meets where it is not a data value */
 function thresholdScale(r: RouteSpec): string | null {
-  if (r.order === 'mf' && r.sigma === 'frac')
+  if (r.order === 'mf' && (r.sigma === 'frac' || r.sigma === 'onset'))
     return r.rho === 'std' || r.rho === 'iqr' || r.rho === 'mad'
       ? 'a spread'
       : r.rho === 'modes'
@@ -530,9 +684,9 @@ function thresholdScale(r: RouteSpec): string | null {
             ? 'a share'
             : null;
   if (r.order === 'tf' && r.rho === 'frac')
-    return r.sigma === 'std'
+    return r.sigma === 'std' || r.sigma === 'range' || r.sigma === 'rise'
       ? 'a spread'
-      : r.sigma === 'argmax'
+      : r.sigma === 'argmax' || r.sigma === 'onset'
         ? 'a time'
         : r.sigma === 'frac'
           ? 'a share'
@@ -542,7 +696,7 @@ function thresholdScale(r: RouteSpec): string | null {
 
 /** The result is a time (argmax), not an intensity. */
 export function showsTime(r: RouteSpec): boolean {
-  if (r.sigma !== 'argmax') return false;
+  if (r.sigma !== 'argmax' && r.sigma !== 'onset') return false;
   return r.order === 'mf' || !['std', 'slope', 'frac'].includes(r.rho);
 }
 

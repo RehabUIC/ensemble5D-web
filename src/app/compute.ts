@@ -181,7 +181,8 @@ export class Computer {
         const ss = tf ? inp.sigmaTF : inp.sigma;
         const abs = rr === 'slope';
         for (let i = 0; i < n; i++) values[i] = abs ? Math.abs(src[i]) : src[i];
-        if (ss === 'argmax' && rr !== 'std' && rr !== 'slope') [lo, hi] = [0, this.base.T - 1];
+        if ((ss === 'argmax' || ss === 'onset') && rr !== 'std' && rr !== 'slope')
+          [lo, hi] = [0, this.base.T - 1];
         else [lo, hi] = range(values);
         floor = lo;
       } else for (let i = 0; i < n; i++) values[i] = q.showsAbs ? Math.abs(q.V[i]) : q.V[i];
@@ -473,8 +474,11 @@ function chainStages(
   const finalUnits = memberFirstOrder
     ? timeUnits(sigmaOp, firstUnits)
     : runUnits(rhoOp, firstUnits);
-  const firstTime = !memberFirstOrder && sigmaOp === 'argmax';
-  const finalTime = sigmaOp === 'argmax' && (memberFirstOrder || rhoOp !== 'std');
+  // a time (argmax, onset) is drawn on a time scale, unless a spread or a slope of times is taken of it
+  const isTimeOp = sigmaOp === 'argmax' || sigmaOp === 'onset';
+  const spreadOfTimes = ['std', 'iqr', 'mad', 'modes', 'slope'].includes(rhoOp);
+  const firstTime = !memberFirstOrder && isTimeOp;
+  const finalTime = isTimeOp && (memberFirstOrder || !spreadOfTimes);
   return {
     first: {
       values: r.first,

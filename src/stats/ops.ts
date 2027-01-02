@@ -24,9 +24,24 @@ export type RunOp =
   | 'frac'
   | 'slope'
   | 'one';
-/** Over Time operations. argmax gives WHEN the peak is (0..1 across the shown steps); scrub = the current step. */
+/**
+ * Over Time operations. argmax gives WHEN the peak is (0..1 across the shown steps); scrub = the current step.
+ * onset: WHEN the value first rises above h (0..1, as argmax); range: how much it changes (max − min); rise: how
+ * sudden it is (the largest increase from one shown step to the next).
+ */
 export type TimeOp =
-  'none' | 'mean' | 'max' | 'min' | 'median' | 'std' | 'argmax' | 'scrub' | 'frac';
+  | 'none'
+  | 'mean'
+  | 'max'
+  | 'min'
+  | 'median'
+  | 'std'
+  | 'range'
+  | 'rise'
+  | 'argmax'
+  | 'onset'
+  | 'scrub'
+  | 'frac';
 
 /** The menus, in the order the Unity app shows them. */
 export const RUN_MENU: { op: RunOp; label: string }[] = [
@@ -56,7 +71,10 @@ export const TIME_MENU: { op: TimeOp; label: string }[] = [
   { op: 'min', label: 'min' },
   { op: 'median', label: 'median' },
   { op: 'std', label: 'std' },
+  { op: 'range', label: 'range' },
+  { op: 'rise', label: 'max rise' },
   { op: 'argmax', label: 'argmax' },
+  { op: 'onset', label: 'onset > h' },
   { op: 'scrub', label: 'scrub' },
   { op: 'frac', label: 'frac > h' },
 ];
@@ -75,8 +93,8 @@ export function runUnits(op: RunOp, input: Units): Units {
   return input;
 }
 export function timeUnits(op: TimeOp, input: Units): Units {
-  if (op === 'frac' || op === 'argmax') return 'share';
-  if (op === 'std') return 'spread';
+  if (op === 'frac' || op === 'argmax' || op === 'onset') return 'share';
+  if (op === 'std' || op === 'range' || op === 'rise') return 'spread';
   return input;
 }
 
@@ -279,6 +297,9 @@ export function sigma(
   let peak = 0; // the value at the peak's step: a later step takes the peak only when it is above it (see ties)
   let arg = 0;
   let over = 0;
+  let first = -1; // onset: the first step above h
+  let prev = NaN; // rise: the value at the last step that has one
+  let rise = 0;
   for (let j = 0; j < n; j++) {
     const x = v[j];
     if (Number.isNaN(x)) continue;
@@ -286,6 +307,9 @@ export function sigma(
       peak = x;
       arg = j;
     }
+    if (first < 0 && above(x, ctx.h)) first = j;
+    if (prev === prev && x - prev > rise) rise = x - prev;
+    prev = x;
     scratch[cnt++] = x;
     sum += x;
     sq += x * x;
@@ -311,5 +335,12 @@ export function sigma(
     case 'argmax':
       // when the peak comes: (position + 1) / steps, so the first step is 1/n and the last is 1
       return mx > 1e-6 ? (arg + 1) / n : ctx.noPeakZero ? 0 : NaN;
+    case 'onset':
+      // when the value first rises above h, as argmax: (position + 1) / steps; never: as argmax with no peak
+      return first >= 0 ? (first + 1) / n : ctx.noPeakZero ? 0 : NaN;
+    case 'range':
+      return mx - mn;
+    case 'rise':
+      return rise;
   }
 }

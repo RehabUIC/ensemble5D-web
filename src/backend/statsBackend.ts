@@ -157,6 +157,11 @@ async function checked(b: StatsBackend, ens: Ensemble): Promise<StatsBackend> {
       { order: 'tf', sel, delta: still, route: { rho: 'p10', sigma: 'max', oneRun: one } },
       { order: 'mf', sel, delta: still, route: { rho: 'modes', sigma: 'max', oneRun: one } },
       { order: 'tf', sel, delta: slid, route: { rho: 'modes', sigma: 'argmax', oneRun: one } },
+      // when the value first rises above h, how much it changes, how suddenly
+      { order: 'tf', sel, delta: still, route: { rho: 'iqr', sigma: 'onset', oneRun: one } },
+      { order: 'mf', sel, delta: slid, route: { rho: 'mean', sigma: 'onset', oneRun: one } },
+      { order: 'tf', sel, delta: slid, route: { rho: 'mean', sigma: 'range', oneRun: one } },
+      { order: 'mf', sel, delta: still, route: { rho: 'max', sigma: 'rise', oneRun: one } },
     ];
     for (const spec of specs) {
       const got = await b.chain({ ...spec, ens: sample, dataKey: 'check' });

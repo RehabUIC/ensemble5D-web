@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { makeEnsemble } from '../src/data/ensemble';
 import { memberFirst, modeGap, timeFirst, type Route, type Selection } from '../src/stats/chain';
-import { iqr, mad, modes, quantile, rho } from '../src/stats/ops';
+import { iqr, mad, modes, quantile, rho, sigma } from '../src/stats/ops';
+import { questionInputs } from '../src/app/compute';
+import { initialState, type ViewState } from '../src/app/state';
+import { Questions } from '../src/stats/questions';
 import { noDelta, Slide } from '../src/stats/slide';
 
 // the worked example: one voxel, 5 runs × 5 steps; A, B, C peak at t1, t2, t3; D is weaker; E is an outlier
@@ -73,5 +76,55 @@ describe('modes: how many groups the runs form', () => {
   });
   it('one value is one group', () => {
     expect(rho('modes', Float64Array.from([4]), 1, { h: 0, gap: 1 })).toBe(1);
+  });
+});
+
+describe('over time: onset, range, max rise', () => {
+  const ctx = { h: 5, scrubIndex: 0, noPeakZero: true };
+  const scratch = new Float64Array(16);
+  const run = [0, 1, 6, 9, 7, 3, 1, 0];
+  it('on one run', () => {
+    expect(sigma('onset', run, 8, ctx, scratch)).toBeCloseTo(3 / 8, 12); // first above 5 at t2: (2 + 1) / 8
+    expect(sigma('range', run, 8, ctx, scratch)).toBe(9);
+    expect(sigma('rise', run, 8, ctx, scratch)).toBe(5); // 1 → 6
+    // never above h: 0 in member first, no value in time first (the run is left out, as argmax)
+    expect(sigma('onset', [0, 1, 2], 3, ctx, scratch)).toBe(0);
+    expect(sigma('onset', [0, 1, 2], 3, { ...ctx, noPeakZero: false }, scratch)).toBeNaN();
+  });
+  const sel5 = { ...sel, h: 5 };
+  const pair = (rhoOp: Route['rho'], sigmaOp: Route['sigma']) => {
+    const r: Route = { rho: rhoOp, sigma: sigmaOp, oneRun: 0 };
+    return {
+      mf: memberFirst(ens, slide, sel5, r).final[0],
+      tf: timeFirst(ens, slide, sel5, r).final[0],
+    };
+  };
+  it('the worked example: each run’s own onset, range and rise, then the mean over runs', () => {
+    const on = pair('mean', 'onset');
+    expect(on.tf).toBeCloseTo((0.4 + 0.6 + 0.8 + 0.6 + 0.6) / 5, 6); // A t1, B t2, C t3, D t2, E t2
+    expect(on.mf).toBeCloseTo(0.6, 6); // the mean curve first passes 5 at t2
+    const rg = pair('mean', 'range');
+    expect(rg.tf).toBeCloseTo((8 + 8 + 8 + 6 + 20) / 5, 6);
+    expect(rg.mf).toBeCloseTo(7.6, 5); // the mean curve: 0 … 7.6
+    expect(pair('mean', 'rise').tf).toBeCloseTo((8 + 6 + 6 + 4 + 18) / 5, 6);
+  });
+});
+
+describe('the Analysis tab’s engine knows the new statistics', () => {
+  it('IQR / max in both boxes: TF 0, MF 6, as the chain', () => {
+    const s: ViewState = {
+      ...initialState(ens, 'test'),
+      analytical: true,
+      showStats: true,
+      timelineMode: 'all',
+      tfRho: 'iqr',
+      tfSigma: 'max',
+      mfRho: 'iqr',
+      mfSigma: 'max',
+    };
+    const q = new Questions(ens);
+    q.recompute(questionInputs(s, T, [0, 0, 0]));
+    expect(q.pickTF).toBeCloseTo(0, 6);
+    expect(q.pickMF).toBeCloseTo(6, 6);
   });
 });

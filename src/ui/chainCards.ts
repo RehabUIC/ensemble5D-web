@@ -68,7 +68,10 @@ const TIME_NAME: Record<TimeOp, string> = {
   min: 'min',
   median: 'median',
   std: 'std',
+  range: 'range',
+  rise: 'max rise',
   argmax: 'argmax',
+  onset: 'onset > h',
   scrub: 'scrub',
   frac: 'frac > h',
 };
@@ -278,7 +281,9 @@ export function createChainCards(
           ? `each run at t${s.time}`
           : ts === 'argmax'
             ? 'peak time of each run'
-            : `${TIME_NAME[ts]} of each run, ${stepsTxt}`;
+            : ts === 'onset'
+              ? 'onset time of each run'
+              : `${TIME_NAME[ts]} of each run, ${stepsTxt}`;
     }
     if (kind === 'runs') return runsLine(nC === 1 ? ` at t${s.time}` : ', each step');
     const t0 = steps[0] ?? 0;
@@ -291,7 +296,9 @@ export function createChainCards(
           ? '1 step: pick All or Range'
           : ts === 'argmax'
             ? `peak time, t${t0}…t${t1}`
-            : `${TIME_NAME[ts]} over t${t0}…t${t1}`;
+            : ts === 'onset'
+              ? `onset time, t${t0}…t${t1}`
+              : `${TIME_NAME[ts]} over t${t0}…t${t1}`;
   }
 
   // the analytical view's cards: the first step names what goes in, the second what it is taken of

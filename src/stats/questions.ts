@@ -8,7 +8,8 @@
 //   alignment A_δ slides run e by δ_e = blend · ( κ (p_e − p0) + extra_e )   (linear inside a run only)
 // Rules: R1 interpolate only along time inside one run; R2 missing samples stay missing; R3 alignment first.
 import type { Ensemble } from '../data/ensemble';
-import type { RunOp, TimeOp } from './ops';
+import { iqr, mad, modes, quantile, type RunOp, type TimeOp } from './ops';
+import { MODE_GAP } from './chain';
 
 export const PRESET_Q = [
   'Where is consensus lost because runs do not peak together?',
@@ -176,6 +177,7 @@ export class Questions {
     this.N3 = ens.N3;
     this.data = ens.data;
     this.P = ens.params;
+    this.dataGap = MODE_GAP * Math.max(ens.meta.data_max - ens.meta.data_min, 1e-9);
     this.names = ens.runNames;
     this.sigmaHat = ens.meta.noise_sigma ?? 0;
     this.byP = this.P.map((_, e) => e).sort((a, b) => this.P[a] - this.P[b]);
@@ -301,9 +303,30 @@ export class Questions {
   }
 
   // ---------------------------------------------------------------- statistics
-  private memberStat(r: RunOp, v: Float64Array, n: number): number {
+  /** "modes": the smallest gap between two groups of data values (chain.ts modeGap) */
+  private readonly dataGap: number;
+  /** "modes" after σ in time first: on the scale σ leaves (a share, time steps, or data values) */
+  private gapAfter(s: TimeOp): number {
+    if (s === 'frac') return MODE_GAP;
+    if (s === 'argmax' || s === 'onset') return MODE_GAP * Math.max(this.T - 1, 1); // this engine's times are steps
+    return this.dataGap;
+  }
+  private memberStat(r: RunOp, v: Float64Array, n: number, gap = this.dataGap): number {
     if (n === 0) return NaN;
     switch (r) {
+      case 'iqr':
+      case 'mad':
+      case 'p10':
+      case 'p90':
+      case 'modes': {
+        // as ops.ts, on a copy (these sort)
+        const b = this.sBuf.subarray(0, n);
+        b.set(v.subarray(0, n));
+        if (r === 'iqr') return iqr(b, n);
+        if (r === 'mad') return mad(b, n);
+        if (r === 'modes') return modes(b, n, gap);
+        return quantile(b, n, r === 'p10' ? 0.1 : 0.9);
+      }
       case 'mean': {
         let s = 0;
         for (let i = 0; i < n; i++) s += v[i];
@@ -407,6 +430,25 @@ export class Questions {
         for (let i = 0; i < n; i++) if (v[i] > this.in.fracThreshold) c++;
         return c / n;
       }
+      case 'range': {
+        let lo = v[0];
+        let hi = v[0];
+        for (let i = 1; i < n; i++) {
+          if (v[i] < lo) lo = v[i];
+          if (v[i] > hi) hi = v[i];
+        }
+        return hi - lo;
+      }
+      case 'rise': {
+        let r = 0;
+        for (let i = 1; i < n; i++) if (v[i] - v[i - 1] > r) r = v[i] - v[i - 1];
+        return r;
+      }
+      case 'onset': {
+        // the first step above the threshold (a time step, as argmax here); none: no value
+        for (let i = 0; i < n; i++) if (v[i] > this.in.fracThreshold) return this.tBuf[i];
+        return NaN;
+      }
       default: {
         let at = 0;
         for (let i = 1; i < n; i++) if (v[i] > v[at]) at = i;
@@ -471,7 +513,14 @@ export class Questions {
    * One box of the Analytical view in its own order. "One run" is the same in either order (that run's σ), so it reads
    * the box's own run.
    */
-  private box(G: Table, F: Table, timeFirstOrder: boolean, r: RunOp, s: TimeOp, run: number): number {
+  private box(
+    G: Table,
+    F: Table,
+    timeFirstOrder: boolean,
+    r: RunOp,
+    s: TimeOp,
+    run: number,
+  ): number {
     if (r === 'one') {
       const e = Math.min(this.M - 1, Math.max(0, run));
       return this.timeStat(timeFirstOrder && this.inert(false, s) ? F : G, e, s);
@@ -512,7 +561,7 @@ export class Questions {
       this.pBuf[n] = this.P[e];
       n++;
     }
-    return this.memberStat(r, this.mBuf, n);
+    return this.memberStat(r, this.mBuf, n, this.gapAfter(s));
   }
 
   /** one clear peak in run e (above half its max and above 5 σ̂) */
@@ -635,7 +684,7 @@ export class Questions {
     const differ = q.rhoTF !== q.rho || q.sigmaTF !== q.sigma;
     this.theta = q.showGap && differ ? 0 : this.thetaFor(rS, sS, mf, q.showGap);
     this.showsAbs = q.showGap || rS === 'slope';
-    if (sS === 'argmax' && rS !== 'std' && rS !== 'slope' && !this.showsAbs) {
+    if ((sS === 'argmax' || sS === 'onset') && rS !== 'std' && rS !== 'slope' && !this.showsAbs) {
       this.scaleLo = 0;
       this.scaleHi = T - 1;
     } else [this.scaleLo, this.scaleHi] = scale(this.V, this.showsAbs);
@@ -1080,7 +1129,9 @@ export class Questions {
     const q = this.in;
     return (
       `${this.showsAbs ? '|value|  ' : ''}${f3(this.scaleLo)}  …  ${f3(this.scaleHi)}      θ = ${+this.theta.toFixed(4)}` +
-      (q.sigma === 'argmax' && !this.showsAbs && q.rho !== 'std' ? '   (time steps)' : '')
+      ((q.sigma === 'argmax' || q.sigma === 'onset') && !this.showsAbs && q.rho !== 'std'
+        ? '   (time steps)'
+        : '')
     );
   }
   pickedText(): string {

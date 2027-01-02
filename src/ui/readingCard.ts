@@ -68,9 +68,11 @@ export function readingOf(s: ViewState, runNames: string[], T: number): ReadingV
         ? `at t${s.time}`
         : r.sigma === 'argmax'
           ? 'peak time'
-          : r.sigma === 'none'
-            ? 'steps overlaid'
-            : `${timeLabel(r.sigma)} over time`;
+          : r.sigma === 'onset'
+            ? 'onset time'
+            : r.sigma === 'none'
+              ? 'steps overlaid'
+              : `${timeLabel(r.sigma)} over time`;
     return order === 'mf' ? `${runs} → ${time}` : `${time} → ${runs}`;
   };
   const spec = (r: RouteOps) => ({ rho: r.rho, sigma: r.sigma, runName: runNames[r.oneRun] });

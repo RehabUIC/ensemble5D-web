@@ -96,7 +96,10 @@ const TIME_NAME: Record<TimeOp, string> = {
   min: 'min',
   median: 'median',
   std: 'std',
+  range: 'range',
+  rise: 'max rise',
   argmax: 'argmax',
+  onset: 'onset > h',
   scrub: 'scrub',
   frac: 'frac > h',
 };
