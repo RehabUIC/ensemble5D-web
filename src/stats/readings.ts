@@ -42,6 +42,26 @@ const READ: Record<TimeKey, Record<RunKey, Entry>> = {
       'the share of runs whose average over time is above h',
     ],
     slope: 'where the time-averaged value changes with the parameter p',
+    iqr: [
+      'where the middle half of the runs disagree moment by moment, on average (one odd run cannot inflate it)',
+      'where the middle half of the runs disagree on their average level',
+    ],
+    mad: [
+      'where the runs stray from the median run moment by moment, on average',
+      'where the runs’ average levels stray from the median run’s (robust to one odd run)',
+    ],
+    p10: [
+      'where even the low end of the runs is high, moment by moment, on average',
+      'where even the lowest runs (10th percentile) are high on average',
+    ],
+    p90: [
+      'where the high end of the runs is high, moment by moment, on average',
+      'where the highest runs (90th percentile) are high on average',
+    ],
+    modes: [
+      'how many groups the runs form, on average over time',
+      'how many groups the runs’ average levels form',
+    ],
     one: 'where {run} is high on average',
   },
   max: {
@@ -70,6 +90,26 @@ const READ: Record<TimeKey, Record<RunKey, Entry>> = {
       'where the value rises most steeply with the parameter p at some moment',
       'where the peak strength changes with the parameter p',
     ],
+    iqr: [
+      'where the middle half of the runs disagree most at some moment, including timing disagreement (one odd run cannot inflate it)',
+      'where the middle half of the runs disagree on how strongly they peak, regardless of timing',
+    ],
+    mad: [
+      'where the runs stray furthest from the median run at some moment, including timing disagreement',
+      'where the runs disagree on how strongly they peak, regardless of timing (robust to one odd run)',
+    ],
+    p10: [
+      'where there is a moment at which almost all runs (90%) are high together',
+      'where almost all runs (90%) reach a high peak at some time',
+    ],
+    p90: [
+      'the plausible worst case at the worst moment: what the top 10% of runs reach together',
+      'the plausible worst case: the peak that only the top 10% of runs exceed',
+    ],
+    modes: [
+      'the most groups the runs split into at any moment',
+      'how many groups the runs’ own peaks form (2 or more: distinct regimes)',
+    ],
     one: 'where {run} peaks high',
   },
   min: {
@@ -97,6 +137,26 @@ const READ: Record<TimeKey, Record<RunKey, Entry>> = {
     slope: [
       'where the dependence on the parameter p is at its lowest (most negative) at some moment',
       "where a run's lowest level changes with the parameter p",
+    ],
+    iqr: [
+      'where the middle half of the runs disagree at every moment',
+      'where the middle half of the runs disagree on their lowest level',
+    ],
+    mad: [
+      'where the runs stay away from the median run at every moment',
+      'where the runs’ lowest levels stray from the median run’s',
+    ],
+    p10: [
+      'where even the low end of the runs never drops low',
+      'where almost all runs (90%) stay high the whole time',
+    ],
+    p90: [
+      'where the high end of the runs never drops low',
+      'where the top runs (10%) stay high the whole time',
+    ],
+    modes: [
+      'the fewest groups the runs form at any moment',
+      'how many groups the runs’ own lowest levels form',
     ],
     one: 'where {run} never drops low',
   },
@@ -129,6 +189,26 @@ const READ: Record<TimeKey, Record<RunKey, Entry>> = {
       'where the value typically changes with the parameter p',
       "where a run's typical level changes with the parameter p",
     ],
+    iqr: [
+      'where the middle half of the runs typically disagree',
+      'where the middle half of the runs disagree on their typical level',
+    ],
+    mad: [
+      'where the runs are typically far from the median run',
+      'where the runs’ typical levels stray from the median run’s',
+    ],
+    p10: [
+      'where even the low end of the runs is typically high',
+      'where almost all runs (90%) are high for most of their timeline',
+    ],
+    p90: [
+      'where the high end of the runs is typically high',
+      'where the top runs (10%) are high for most of their timeline',
+    ],
+    modes: [
+      'how many groups the runs typically form',
+      'how many groups the runs’ typical levels form',
+    ],
     one: 'where {run} is typically high',
   },
   std: {
@@ -160,6 +240,26 @@ const READ: Record<TimeKey, Record<RunKey, Entry>> = {
       'where the dependence on the parameter p changes over time',
       'where variability over time changes with the parameter p',
     ],
+    iqr: [
+      'where the robust spread among runs comes and goes over time',
+      'where the middle half of the runs differ in how much they vary',
+    ],
+    mad: [
+      'where the runs’ distance from the median run changes over time',
+      'where the runs differ in how much they vary (robust to one odd run)',
+    ],
+    p10: [
+      'where the low end of the runs fluctuates over time',
+      'where even the steadier runs vary over time',
+    ],
+    p90: [
+      'where the high end of the runs fluctuates over time',
+      'where the most active runs vary strongly over time',
+    ],
+    modes: [
+      'where the number of groups the runs form changes over time',
+      'how many groups the runs’ variabilities form',
+    ],
     one: 'where {run} varies over time',
   },
   argmax: {
@@ -176,6 +276,26 @@ const READ: Record<TimeKey, Record<RunKey, Entry>> = {
       'when the value rises most steeply with the parameter p',
       'how the peak time shifts with the parameter p',
     ],
+    iqr: [
+      'when the middle half of the runs disagree the most',
+      'how much the middle half of the runs disagree on when the peak comes',
+    ],
+    mad: [
+      'when the runs stray furthest from the median run',
+      'how much the runs disagree on when the peak comes (robust to one odd run)',
+    ],
+    p10: [
+      'when the low end of the runs peaks',
+      'an early peak time: 90% of the runs peak after it',
+    ],
+    p90: [
+      'when the high end of the runs peaks',
+      'a late peak time: only 10% of the runs peak after it',
+    ],
+    modes: [
+      'when the runs split into the most groups',
+      'how many groups the runs’ peak times form (distinct timings)',
+    ],
     one: 'when {run} peaks',
   },
   scrub: {
@@ -186,6 +306,11 @@ const READ: Record<TimeKey, Record<RunKey, Entry>> = {
     std: 'where runs disagree {now}',
     frac: 'the share of runs above h {now}',
     slope: 'where the value changes with the parameter p {now}',
+    iqr: 'where the middle half of the runs disagree {now}',
+    mad: 'where the runs stray from the median run {now}',
+    p10: 'where even the low end of the runs is high {now}',
+    p90: 'where the high end of the runs is high {now}',
+    modes: 'how many groups the runs form {now}',
     one: 'where {run} is high {now}',
   },
   frac: {
@@ -216,6 +341,26 @@ const READ: Record<TimeKey, Record<RunKey, Entry>> = {
     slope: [
       'how much of the time the slope against the parameter p exceeds h',
       'where the time spent above h changes with the parameter p',
+    ],
+    iqr: [
+      'how much of the time the robust spread among runs exceeds h',
+      'where the middle half of the runs disagree on how long they stay above h',
+    ],
+    mad: [
+      'how much of the time the runs stray from the median run by more than h',
+      'where the runs disagree on how long they stay above h (robust to one odd run)',
+    ],
+    p10: [
+      'how much of the time even the low end of the runs is above h',
+      'the time above h that almost all runs (90%) manage',
+    ],
+    p90: [
+      'how much of the time the high end of the runs is above h',
+      'the time above h that the top runs (10%) reach',
+    ],
+    modes: [
+      'how much of the time the number of groups exceeds h',
+      'how many groups the runs’ times above h form',
     ],
     one: 'how much of the time {run} is above h',
   },
@@ -306,6 +451,10 @@ const STAT_NAME: Record<string, string> = {
   min: 'minimum',
   median: 'median',
   std: 'standard deviation',
+  iqr: 'interquartile range',
+  mad: 'median absolute deviation',
+  p10: '10th percentile',
+  p90: '90th percentile',
 };
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 
@@ -314,6 +463,7 @@ function runsOf(rho: RunOp, x: string, ctx: ReadingContext, hText: string): stri
   const runs = count(ctx.runs, 'run');
   if (rho === 'frac') return `the share of the ${runs} where ${x} is above ${hText}`;
   if (rho === 'slope') return `the slope of ${x} against the run parameter p, across the ${runs}`;
+  if (rho === 'modes') return `the number of groups ${x} forms across the ${runs}`;
   return `the ${STAT_NAME[rho]} of ${x} across the ${runs}`;
 }
 
@@ -344,11 +494,13 @@ function quantityOf(r: RouteSpec): string {
   const ofRuns =
     r.rho === 'frac'
       ? 'share of runs'
-      : r.rho === 'std'
+      : r.rho === 'std' || r.rho === 'iqr' || r.rho === 'mad'
         ? 'spread across runs'
         : r.rho === 'slope'
           ? 'slope against p'
-          : null;
+          : r.rho === 'modes'
+            ? 'groups of runs'
+            : null;
   const ofTime =
     r.sigma === 'frac'
       ? 'share of time'
@@ -368,13 +520,15 @@ const PLAIN_TIME: TimeOp[] = ['none', 'mean', 'max', 'min', 'median'];
 /** the kind of number the threshold h meets where it is not a data value */
 function thresholdScale(r: RouteSpec): string | null {
   if (r.order === 'mf' && r.sigma === 'frac')
-    return r.rho === 'std'
+    return r.rho === 'std' || r.rho === 'iqr' || r.rho === 'mad'
       ? 'a spread'
-      : r.rho === 'slope'
-        ? 'a slope'
-        : r.rho === 'frac'
-          ? 'a share'
-          : null;
+      : r.rho === 'modes'
+        ? 'a number of groups'
+        : r.rho === 'slope'
+          ? 'a slope'
+          : r.rho === 'frac'
+            ? 'a share'
+            : null;
   if (r.order === 'tf' && r.rho === 'frac')
     return r.sigma === 'std'
       ? 'a spread'

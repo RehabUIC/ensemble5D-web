@@ -4,8 +4,26 @@
 // σ (sigma) = an operation OVER TIME    (the Over Time card)
 // Missing values are NaN and are skipped, as in the Unity viewer.
 
-/** Over Runs operations. "none" overlays the runs, which shows the largest value (= max). */
-export type RunOp = 'none' | 'mean' | 'max' | 'min' | 'median' | 'std' | 'frac' | 'slope' | 'one';
+/**
+ * Over Runs operations. "none" overlays the runs, which shows the largest value (= max).
+ * iqr, mad: spreads that one odd run cannot inflate; p10, p90: the low and high end of the runs (the best and worst
+ * plausible case); modes: how many groups the runs' values form (2 or more: a mean of them stands for no run).
+ */
+export type RunOp =
+  | 'none'
+  | 'mean'
+  | 'max'
+  | 'min'
+  | 'median'
+  | 'std'
+  | 'iqr'
+  | 'mad'
+  | 'p10'
+  | 'p90'
+  | 'modes'
+  | 'frac'
+  | 'slope'
+  | 'one';
 /** Over Time operations. argmax gives WHEN the peak is (0..1 across the shown steps); scrub = the current step. */
 export type TimeOp =
   'none' | 'mean' | 'max' | 'min' | 'median' | 'std' | 'argmax' | 'scrub' | 'frac';
@@ -18,6 +36,11 @@ export const RUN_MENU: { op: RunOp; label: string }[] = [
   { op: 'min', label: 'min' },
   { op: 'median', label: 'median' },
   { op: 'std', label: 'std' },
+  { op: 'iqr', label: 'IQR' },
+  { op: 'mad', label: 'MAD' },
+  { op: 'p10', label: 'P10' },
+  { op: 'p90', label: 'P90' },
+  { op: 'modes', label: 'modes' },
   { op: 'frac', label: 'frac > h' },
 ];
 /** The analytical view's route cards also offer the slope over p and one run. */
@@ -47,7 +70,8 @@ export type Units = 'data' | 'spread' | 'share';
 
 export function runUnits(op: RunOp, input: Units): Units {
   if (op === 'frac') return 'share';
-  if (op === 'std' || op === 'slope') return 'spread';
+  if (op === 'std' || op === 'slope' || op === 'iqr' || op === 'mad' || op === 'modes')
+    return 'spread';
   return input;
 }
 export function timeUnits(op: TimeOp, input: Units): Units {
@@ -107,6 +131,51 @@ function minOf(v: ArrayLike<number>, n: number): number {
   for (let k = 1; k < n; k++) if (v[k] < m) m = v[k];
   return m;
 }
+/** sorts the first n entries of `v` in place */
+function sortN(v: number[] | Float64Array, n: number): void {
+  for (let k = 1; k < n; k++) {
+    const x = v[k];
+    let j = k - 1;
+    while (j >= 0 && v[j] > x) {
+      v[j + 1] = v[j];
+      j--;
+    }
+    v[j + 1] = x;
+  }
+}
+/** the q-quantile (0..1) of the first n entries of a sorted `v`, between the two nearest values (as numpy) */
+function quantileSorted(v: ArrayLike<number>, n: number, q: number): number {
+  const at = (n - 1) * q;
+  const lo = Math.floor(at);
+  const hi = Math.min(lo + 1, n - 1);
+  return v[lo] + (at - lo) * (v[hi] - v[lo]);
+}
+/** the q-quantile of the first n entries of `v` (sorts them in place) */
+export function quantile(v: number[] | Float64Array, n: number, q: number): number {
+  sortN(v, n);
+  return quantileSorted(v, n, q);
+}
+/** interquartile range: the spread of the middle half (sorts in place) */
+export function iqr(v: number[] | Float64Array, n: number): number {
+  sortN(v, n);
+  return quantileSorted(v, n, 0.75) - quantileSorted(v, n, 0.25);
+}
+/** median absolute deviation: the median distance from the median (overwrites the first n entries) */
+export function mad(v: number[] | Float64Array, n: number): number {
+  const m = median(v, n);
+  for (let k = 0; k < n; k++) v[k] = Math.abs(v[k] - m);
+  return median(v, n);
+}
+/**
+ * How many groups the values form: sorted, a gap wider than `gap` starts a new group (sorts in place).
+ * 1 = one group; 2 or more = the values split, so their mean lies where few or none of them are.
+ */
+export function modes(v: number[] | Float64Array, n: number, gap: number): number {
+  sortN(v, n);
+  let groups = 1;
+  for (let k = 1; k < n; k++) if (v[k] - v[k - 1] > gap) groups++;
+  return groups;
+}
 function fracAbove(v: ArrayLike<number>, n: number, h: number): number {
   let a = 0;
   for (let k = 0; k < n; k++) if (above(v[k], h)) a++;
@@ -122,6 +191,8 @@ export interface RunContext {
   params?: ArrayLike<number>;
   /** for "one run": which of the values is that run (−1 = not among them) */
   oneIndex?: number;
+  /** for "modes": the smallest gap between two groups (see chain.ts modeGap) */
+  gap?: number;
 }
 
 /** ρ of n values (already without missing ones). NaN when there is nothing to combine. */
@@ -139,6 +210,16 @@ export function rho(op: RunOp, v: number[] | Float64Array, n: number, ctx: RunCo
       return median(v, n);
     case 'std':
       return std(v, n);
+    case 'iqr':
+      return iqr(v, n);
+    case 'mad':
+      return mad(v, n);
+    case 'p10':
+      return quantile(v, n, 0.1);
+    case 'p90':
+      return quantile(v, n, 0.9);
+    case 'modes':
+      return modes(v, n, ctx.gap ?? 0);
     case 'frac':
       return fracAbove(v, n, ctx.h);
     case 'one': {

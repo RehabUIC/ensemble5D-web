@@ -27,6 +27,11 @@ export const RHO_ID = {
   frac: 5,
   one: 6,
   slope: 7,
+  iqr: 8,
+  mad: 9,
+  p10: 10,
+  p90: 11,
+  modes: 12,
 };
 export const SIGMA_ID = {
   none: 0,
@@ -68,7 +73,7 @@ struct Job {
   rawSeries: u32,   // 1: time first reads the runs without the slide (it changes nothing there)
   row: u32,         // voxels in one row of invocations
   h: f32,           // threshold of frac > h
-  spare: u32,
+  modeGap: f32,     // for rho = modes: the smallest gap between two groups (chain.ts modeGap)
 }
 
 @group(0) @binding(0) var<uniform> job: Job;
@@ -107,8 +112,8 @@ fn slidAt(e: u32, t: u32, v: u32) -> Opt {
   return some(a + w * (rawAt(e, min(i + 1u, job.t - 1u), v) - a));
 }
 
-// median; sorts the first n entries in place
-fn medianOf(a: ptr<function, List>, n: u32) -> f32 {
+// sorts the first n entries in place
+fn sortN(a: ptr<function, List>, n: u32) {
   for (var k = 1u; k < n; k++) {
     let x = (*a)[k];
     var j = i32(k) - 1;
@@ -118,8 +123,21 @@ fn medianOf(a: ptr<function, List>, n: u32) -> f32 {
     }
     (*a)[j + 1] = x;
   }
+}
+
+// median; sorts the first n entries in place
+fn medianOf(a: ptr<function, List>, n: u32) -> f32 {
+  sortN(a, n);
   if (n % 2u == 1u) { return (*a)[(n - 1u) / 2u]; }
   return 0.5 * ((*a)[n / 2u - 1u] + (*a)[n / 2u]);
+}
+
+// the q-quantile of the first n entries of a sorted list, between the two nearest values (as ops.ts)
+fn quantileSorted(a: ptr<function, List>, n: u32, q: f32) -> f32 {
+  let at = f32(n - 1u) * q;
+  let lo = u32(floor(at));
+  let hi = min(lo + 1u, n - 1u);
+  return (*a)[lo] + (at - f32(lo)) * ((*a)[hi] - (*a)[lo]);
 }
 
 // rho of n values (none of them missing); p: the run parameter of each value
@@ -183,6 +201,31 @@ fn rhoOf(op: u32, a: ptr<function, List>, n: u32, p: ptr<function, List>, oneInd
         }
         if (sxx > 0.0) { r = some(sxy / sxx); } else { r = some(0.0); }
       }
+    }
+    case 8u {
+      sortN(a, n);
+      r = some(quantileSorted(a, n, 0.75) - quantileSorted(a, n, 0.25));
+    }
+    case 9u {
+      // the median distance from the median
+      let m = medianOf(a, n);
+      for (var k = 0u; k < n; k++) { (*a)[k] = abs((*a)[k] - m); }
+      r = some(medianOf(a, n));
+    }
+    case 10u {
+      sortN(a, n);
+      r = some(quantileSorted(a, n, 0.1));
+    }
+    case 11u {
+      sortN(a, n);
+      r = some(quantileSorted(a, n, 0.9));
+    }
+    case 12u {
+      // groups of the sorted values: a gap wider than modeGap starts a new one
+      sortN(a, n);
+      var groups = 1u;
+      for (var k = 1u; k < n; k++) { if ((*a)[k] - (*a)[k - 1u] > job.modeGap) { groups++; } }
+      r = some(f32(groups));
     }
     default {}
   }

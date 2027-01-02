@@ -3,7 +3,7 @@
 // shader over every voxel (chainShader.ts) and reads the two result volumes back.
 // A few jobs may be in flight at once (the two routes of one view): each has its own small buffers (a lane).
 import type { Ensemble } from '../data/ensemble';
-import { shiftInvariant, type ChainResult } from '../stats/chain';
+import { modeGap, shiftInvariant, type ChainResult } from '../stats/chain';
 import { Slide } from '../stats/slide';
 import { GONE, GROUP, RHO_ID, SIGMA_ID, chainShader } from './chainShader';
 import { Unsupported, type ChainJob, type StatsBackend } from './job';
@@ -164,6 +164,7 @@ class GpuBackend implements StatsBackend {
       u[12] = nSteps === T && shiftInvariant(route.sigma) ? 1 : 0;
       u[13] = across * GROUP;
       new Float32Array(head)[14] = sel.h;
+      new Float32Array(head)[15] = modeGap(ens, job.order, route.sigma);
       device.queue.writeBuffer(lane.job, 0, head);
       device.queue.writeBuffer(lane.whole, 0, whole);
       device.queue.writeBuffer(lane.reals, 0, reals);

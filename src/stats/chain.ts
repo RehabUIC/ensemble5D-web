@@ -4,7 +4,7 @@
 // Time first  (TF): σ over time on every run → one number per run per voxel → ρ across the runs.
 // TF − MF is the order gap.
 import type { Ensemble } from '../data/ensemble';
-import { rho, sigma, type RunOp, type TimeOp } from './ops';
+import { rho, sigma, timeUnits, type RunOp, type TimeOp } from './ops';
 import type { Slide } from './slide';
 
 /** Which runs and time steps take part. */
@@ -38,6 +38,18 @@ export interface ChainResult {
 export const shiftInvariant = (s: TimeOp) =>
   s === 'mean' || s === 'max' || s === 'min' || s === 'none';
 
+/** "modes": two groups are apart by more than this share of the scale the values are on */
+export const MODE_GAP = 0.1;
+/**
+ * The smallest gap between two groups for "modes", on the scale of the numbers Over Runs meets: data values (member
+ * first, or time first after a value-keeping σ) or a share / time (time first after frac or argmax: 0..1).
+ */
+export function modeGap(ens: Ensemble, order: 'mf' | 'tf', s: TimeOp): number {
+  const range = Math.max(ens.meta.data_max - ens.meta.data_min, 1e-9);
+  if (order === 'tf' && timeUnits(s, 'data') === 'share') return MODE_GAP;
+  return MODE_GAP * range;
+}
+
 /** Member first on every voxel. */
 export function memberFirst(
   ens: Ensemble,
@@ -57,7 +69,7 @@ export function memberFirst(
   const oneIndex = sel.runs.indexOf(route.oneRun);
   const curve = new Float64Array(nC);
   const scratch = new Float64Array(Math.max(nC, nE));
-  const rctx = { h: sel.h, params, oneIndex };
+  const rctx = { h: sel.h, params, oneIndex, gap: modeGap(ens, 'mf', route.sigma) };
   const tctx = { h: sel.h, scrubIndex: 0, noPeakZero: true };
 
   const runsAt = (t: number, v: number): number => {
@@ -97,6 +109,7 @@ export function timeFirst(ens: Ensemble, slide: Slide, sel: Selection, route: Ro
   const vals = new Float64Array(nE);
   const params = new Float64Array(nE);
   const tctx = { h: sel.h, scrubIndex: 0, noPeakZero: false };
+  const gap = modeGap(ens, 'tf', route.sigma);
   const wholeTimeline = nC === T;
   const raw = wholeTimeline && shiftInvariant(route.sigma); // the slide changes nothing here
 
@@ -121,7 +134,7 @@ export function timeFirst(ens: Ensemble, slide: Slide, sel: Selection, route: Ro
       if (s > over) over = s;
     }
     first[v] = over;
-    const r = n > 0 ? rho(route.rho, vals, n, { h: sel.h, params, oneIndex }) : 0;
+    const r = n > 0 ? rho(route.rho, vals, n, { h: sel.h, params, oneIndex, gap }) : 0;
     final[v] = Number.isNaN(r) ? 0 : r;
   }
   return { first, final };
@@ -283,7 +296,12 @@ export function voxelTable(
       if (Number.isNaN(x)) return NaN;
       vals[k] = x;
     }
-    return rho(route.rho, vals, nE, { h: sel.h, params, oneIndex: sel.runs.indexOf(route.oneRun) });
+    return rho(route.rho, vals, nE, {
+      h: sel.h,
+      params,
+      oneIndex: sel.runs.indexOf(route.oneRun),
+      gap: modeGap(ens, 'mf', route.sigma),
+    });
   };
   const rowStrip = Array.from({ length: T }, (_, t) => rhoAt(t));
 
@@ -327,6 +345,7 @@ export function voxelTable(
         h: sel.h,
         params: keptParams,
         oneIndex: kept.indexOf(route.oneRun),
+        gap: modeGap(ens, 'tf', route.sigma),
       })
     : NaN;
   return { grid, rowStrip, colStrip, mf, tf, gap: tf - mf };

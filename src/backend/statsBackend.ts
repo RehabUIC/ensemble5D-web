@@ -150,6 +150,13 @@ async function checked(b: StatsBackend, ens: Ensemble): Promise<StatsBackend> {
       { order: 'tf', sel, delta: slid, route: { rho: 'slope', sigma: 'argmax', oneRun: one } },
       { order: 'mf', sel, delta: slid, route: { rho: 'one', sigma: 'scrub', oneRun: one } },
       { order: 'tf', sel, delta: slid, route: { rho: 'min', sigma: 'frac', oneRun: one } },
+      // the robust spreads, the percentiles and the groups
+      { order: 'mf', sel, delta: still, route: { rho: 'iqr', sigma: 'max', oneRun: one } },
+      { order: 'tf', sel, delta: slid, route: { rho: 'mad', sigma: 'mean', oneRun: one } },
+      { order: 'mf', sel, delta: slid, route: { rho: 'p90', sigma: 'median', oneRun: one } },
+      { order: 'tf', sel, delta: still, route: { rho: 'p10', sigma: 'max', oneRun: one } },
+      { order: 'mf', sel, delta: still, route: { rho: 'modes', sigma: 'max', oneRun: one } },
+      { order: 'tf', sel, delta: slid, route: { rho: 'modes', sigma: 'argmax', oneRun: one } },
     ];
     for (const spec of specs) {
       const got = await b.chain({ ...spec, ens: sample, dataKey: 'check' });
