@@ -1,9 +1,13 @@
-/* style.css — the look of the page: dark panels, bold high-contrast text, yellow for what is selected,
-   like the Unity viewer. Sizes are in CSS pixels; everything stays crisp at any zoom. */
+/* style.css — the look of the page: panels, bold high-contrast text, one accent colour for what is selected.
+   Sizes are in CSS pixels; everything stays crisp at any zoom.
+   The colours below are the start values (the Viridis theme): ui/theme.ts sets them again from the colour map in
+   use, so the background sits at the map's low end and the accent is a hue the map does not use. */
 :root {
   --bg: #1d1f24;
   --panel: rgba(18, 19, 23, 0.92);
   --panel-solid: #121317;
+  --card: rgba(12, 13, 18, 0.94); /* cards and strips that stand on the picture */
+  --halo: #000; /* behind a label that stands on the picture */
   --field: #21242d;
   --edge: #3a3f4c;
   --btn: #1a1f2e;
@@ -118,6 +122,32 @@ input {
   font-weight: 800;
   margin-right: 8px;
 }
+/* where the statistics run; the dot shows while they are being worked out */
+.stats-chip {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  border: 1px solid var(--dim);
+  border-radius: 9px;
+  padding: 1px 7px;
+  cursor: help;
+  opacity: 0.8;
+}
+.stats-chip::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s 0.1s;
+}
+.stats-chip.busy::after {
+  opacity: 1;
+}
 .topright {
   position: absolute;
   top: 10px;
@@ -184,7 +214,7 @@ input {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  border: 1.5px solid #0a0b10;
+  border: 1.5px solid var(--panel-solid);
 }
 
 /* ------------------------------------------------------------------ timeline (bottom) */
@@ -210,7 +240,7 @@ input {
   position: relative;
   display: flex;
   height: 22px;
-  background: rgba(10, 11, 16, 0.92);
+  background: var(--card);
   border-radius: 4px;
   cursor: pointer;
   touch-action: none;
@@ -226,7 +256,7 @@ input {
   background: var(--accent);
 }
 .time-card.now {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--text);
   outline-offset: -1px;
 }
 .time-card .tick {
@@ -301,7 +331,7 @@ input {
   top: 9px;
   height: 4px;
   border-radius: 2px;
-  background: #555;
+  background: var(--dim);
 }
 .range2 .range-fill {
   position: absolute;
@@ -336,7 +366,7 @@ input {
   margin-top: 3px;
   border-radius: 50%;
   background: var(--accent);
-  border: 2px solid #fff;
+  border: 2px solid var(--text);
   cursor: pointer;
 }
 .range2 input[type='range']::-moz-range-thumb {
@@ -345,7 +375,7 @@ input {
   height: 12px;
   border-radius: 50%;
   background: var(--accent);
-  border: 2px solid #fff;
+  border: 2px solid var(--text);
   cursor: pointer;
 }
 .opt.check {
@@ -391,7 +421,7 @@ input {
 
 /* ------------------------------------------------------------------ cards on the 3D view */
 .card {
-  background: rgba(12, 13, 18, 0.94);
+  background: var(--card);
   border: 1.5px solid var(--edge);
   border-radius: 7px;
   padding: 4px 8px;
@@ -434,7 +464,7 @@ input {
 }
 .card.gapcard {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 4px;
   padding: 4px;
   min-width: 0;
@@ -461,10 +491,10 @@ input {
   cursor: pointer;
 }
 .frame-label.chosen {
-  color: #111;
+  color: var(--accent-text);
   background: var(--accent);
   border-radius: 6px;
-  box-shadow: 0 0 14px rgba(255, 209, 77, 0.7);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 .frame-label.dimmed {
   color: var(--dim);
@@ -476,7 +506,7 @@ input {
 .core-label {
   font-weight: 800;
   font-size: 15px;
-  text-shadow: 0 1px 3px #000;
+  text-shadow: 0 1px 3px var(--halo);
   cursor: pointer;
   padding-bottom: 2px;
 }
@@ -488,7 +518,7 @@ input {
 .dockwin {
   position: fixed;
   z-index: 8;
-  background: rgba(9, 10, 15, 0.97);
+  background: var(--card);
   border: 2px solid var(--wc, var(--accent));
   padding: 0 6px 6px;
   box-sizing: border-box;
@@ -662,29 +692,11 @@ input {
   justify-content: center;
 }
 
-/* the analytical view: six cards in one row */
-.card.compact {
-  width: 132px;
+/* the step column's cards: one width (EnsembleScene lays the column out for it) */
+.card.step {
+  box-sizing: border-box;
+  width: 170px;
   min-width: 0;
-  max-width: 132px;
-}
-/* the operation cards are a little wider, so the menu shows its whole word */
-.card.op.compact {
-  width: 148px;
-  max-width: 148px;
-}
-.card.compact .oprow .kind {
-  flex: 0 0 auto;
-  font-size: 10px;
-  letter-spacing: 0.2px;
-}
-/* the menu keeps room for its whole word (mean, max, median, …) */
-.card.compact .oprow .dd {
-  min-width: 70px;
-}
-.card.compact .btn.small {
-  padding: 2px 4px;
-  font-size: 11px;
 }
 
 /* the Analysis tab: wide buttons (questions wrap over two lines), the answer's texts */
@@ -736,15 +748,179 @@ input {
   font-weight: 800;
   font-size: 15px;
   white-space: pre;
-  text-shadow: 0 1px 3px #000;
+  text-shadow: 0 1px 3px var(--halo);
   pointer-events: none;
 }
 .bento-label .quiet {
-  color: #b3bcc8;
+  color: var(--quiet);
   font-size: 13px;
 }
 .bento-label.chosen {
-  color: #ffed8c;
+  color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ the look: transfer function */
+/* a row with its label and its field side by side */
+.opt.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.opt.row .lbl {
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+.opt.row .dd {
+  flex: 1;
+  min-width: 0;
+}
+.tf-canvas {
+  display: block;
+  width: 100%;
+  height: 75px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+}
+.tf-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--quiet);
+  font-size: 11.5px;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ the Reading card (bottom right, above the timeline) */
+/* what the statistic on the big volume shows, in words; its edge takes the route's colour */
+/* (app.ts sets `right`: clear of the settings panel) */
+.reading {
+  position: absolute;
+  bottom: 96px;
+  right: 12px;
+  width: fit-content;
+  max-height: 34%;
+  overflow-y: auto;
+  padding: 5px 12px 7px 10px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-left: 4px solid var(--frame);
+  border-radius: 6px;
+  z-index: 5;
+  font-size: 13px;
+  user-select: text;
+}
+.reading[data-kind='tf'] {
+  border-left-color: var(--tf);
+}
+.reading[data-kind='mf'] {
+  border-left-color: var(--mf);
+}
+.reading .head .route {
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  margin-right: 8px;
+}
+.reading .steps {
+  color: var(--quiet);
+  font-size: 12px;
+}
+.reading .text {
+  font-size: 14px;
+}
+.reading .holds {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 2px 0;
+}
+.reading .legend {
+  margin: 6px 0 2px;
+}
+.reading .legend .scale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.reading .legend .bar {
+  flex: 1;
+  min-width: 80px;
+  height: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+}
+.reading .legend .caption {
+  color: var(--quiet);
+  font-size: 11.5px;
+  text-align: center;
+}
+.reading .line {
+  margin-top: 3px;
+  font-weight: 600;
+}
+.reading .line b {
+  margin-right: 6px;
+}
+.reading .line.tf b {
+  color: var(--tf);
+}
+.reading .line.mf b {
+  color: var(--mf);
+}
+.reading .notes {
+  color: var(--quiet);
+  font-weight: 600;
+  font-size: 12px;
+}
+.reading .notes div {
+  margin-top: 3px;
+}
+.bento .reading {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------------ slice guides (the cuts beside the big volume) */
+.labels-layer > .slice-label {
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px var(--halo);
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ the column of small volumes down the left side */
+/* its cards stand beside the small volumes, a little tighter than a card elsewhere; ensembleScene.ts keeps
+   CARD_H_PX of height for them */
+.labels-layer > .card {
+  padding: 2px 6px 3px;
+  transform: translateY(-1px);
+}
+.labels-layer > .card .title {
+  font-size: 14px;
+  line-height: 1.2;
+}
+.labels-layer > .card .btnrow {
+  margin-top: 2px;
+}
+.labels-layer > .card.op .oprow {
+  margin-bottom: 1px;
+}
+.labels-layer > .card.gapcard {
+  padding: 3px;
+  gap: 3px;
+  transform: none;
+}
+.labels-layer > .card.gapcard .gapbtn {
+  font-size: 13px;
+  padding: 3px 10px;
+}
+.labels-layer > .frame-label {
+  font-size: 12px;
+  letter-spacing: 2px;
+  padding: 0 8px;
 }
 /* View mode dropdown: full width, big enough to read */
 .opt select.dd {

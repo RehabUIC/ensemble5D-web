@@ -38,7 +38,7 @@ export function createCoreTables(store: Store<ViewState>, ens: Ensemble, scene: 
   let lastComputed: Computed | null = null;
 
   const colourOf = (c: Core) => CORE_COLOURS[(c.number - 1) % CORE_COLOURS.length];
-  /** the mouse turn alone (the table turns with it, not with the initial offset) */
+  /** the mouse turn alone (the tables stay as they are placed before it) */
   const mouseTurn = (s: ViewState) =>
     scene.main.box.quaternion.clone().multiply(offsetQuat(s.initialRot).invert());
   /** the box's extent once the initial offset has turned it */
@@ -59,7 +59,7 @@ export function createCoreTables(store: Store<ViewState>, ens: Ensemble, scene: 
   function makeEntry(core: Core): Entry {
     const painter = new TablePainter();
     // the table has no time-shift control: its anchor stays empty and hidden
-    const view = new TableView(painter, h('div', { class: 'kappa-anchor' }));
+    const view = new TableView(painter, h('div', { class: 'kappa-anchor' }), scene.main);
     scene.main.root.add(view.root);
     const el = h('div', { class: 'core-label' });
     const label = new CSS2DObject(el);
@@ -70,22 +70,25 @@ export function createCoreTables(store: Store<ViewState>, ens: Ensemble, scene: 
     return { core, painter, view, label, dock: null, dockVersion: -1, data: null };
   }
 
-  /** where a core's voxel is in its table's space */
-  function voxelInTable(s: ViewState, e: Entry): THREE.Vector3 {
+  /** where a core's voxel is in its table's space: now, and before the mouse turned the volume */
+  function voxelInTable(s: ViewState, e: Entry): { now: THREE.Vector3; rest: THREE.Vector3 } {
     scene.main.box.updateMatrix();
-    const p = voxelLocal(e.core.voxel, dims).applyMatrix4(scene.main.box.matrix);
-    return p.applyQuaternion(mouseTurn(s).invert()).sub(new THREE.Vector3(e.view.offsetX, 0, 0));
+    const side = new THREE.Vector3(e.view.offsetX, 0, 0);
+    const now = voxelLocal(e.core.voxel, dims).applyMatrix4(scene.main.box.matrix);
+    const rest = now.clone().applyQuaternion(mouseTurn(s).invert());
+    return { now: now.sub(side), rest: rest.sub(side) };
   }
 
-  /** Place a table: its turn and side offset, its floor and depth, the link, the "core n" label. */
+  /** Place a table: its side offset, its floor and depth, the link, the "core n" label. */
   function placeEntry(s: ViewState, e: Entry): void {
-    const turn = mouseTurn(s);
-    e.view.root.quaternion.copy(turn);
-    e.view.root.position.set(e.view.offsetX, 0, 0).applyQuaternion(turn);
+    // the table does not turn with the volume: it keeps facing the viewer, only its link follows the voxel
+    e.view.root.quaternion.identity();
+    e.view.root.position.set(e.view.offsetX, 0, 0);
     const tb = turnedBox(s);
     e.view.floorY = tb.y * 0.5 + sz.y * 0.12;
-    const pv = voxelInTable(s, e);
-    e.view.wallZ = Math.min(tb.z / 2, Math.max(-tb.z / 2, pv.z)); // at the depth of the picked voxel
+    const { now: pv, rest } = voxelInTable(s, e);
+    // at the depth the picked voxel has before the mouse turn (so a turn does not move the table)
+    e.view.wallZ = Math.min(tb.z / 2, Math.max(-tb.z / 2, rest.z));
     const L = e.painter.layout;
     const depth = sz.z * s.rawTableDepth;
     e.view.place(
@@ -101,7 +104,7 @@ export function createCoreTables(store: Store<ViewState>, ens: Ensemble, scene: 
     const ub = visualAxis(1, offsetQuat(s.initialRot)).b; // the data axis standing upright
     const half = (0.5 / dims[ub]) * (dims[ub] / longest);
     const topX = e.view.setLink(pv, half, sz.x, colourOf(e.core));
-    e.label.position.set(topX, e.view.floorY - L.pad * 0.6, pv.z);
+    e.label.position.set(topX, e.view.floorY - L.pad * 0.6, e.view.wallZ);
     const el = e.label.element;
     el.textContent = `core ${e.core.number}`;
     el.style.color = colourOf(e.core);
@@ -163,6 +166,8 @@ export function createCoreTables(store: Store<ViewState>, ens: Ensemble, scene: 
       dataMax,
       stripMax: firstStage?.vMax ?? dataMax,
       finalMax: finalStage?.vMax ?? dataMax,
+      colormap: s.colormap,
+      colormapReversed: s.colormapReversed,
       showValues: s.valueLabels === 'always',
       newTableTransparency: s.newTableTransparency,
       colour: colourOf(e.core),
@@ -248,7 +253,7 @@ export function createCoreTables(store: Store<ViewState>, ens: Ensemble, scene: 
       }
     },
 
-    /** every frame: the tables glide to their places and follow the volume's turn */
+    /** every frame: the tables glide to their places; their links follow the voxels as the volume turns */
     frame(dt: number): void {
       const s = store.get();
       const k = 1 - Math.exp(-dt * 7);

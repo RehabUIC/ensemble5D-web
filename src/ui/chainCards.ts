@@ -1,10 +1,11 @@
-// chainCards.ts — the cards above the small volumes (the step chain), as in the Unity viewer:
+// chainCards.ts — the cards beside the small volumes (the step chain, a column down the left side):
 //   normal view:      original → [MEMBER FIRST: Over Runs → Over Time]   [TF − MF]
 //                     (or TIME FIRST: Over Time → Over Runs); TF − MF shows the order gap in the big volume
-//   analytical view:  original → [left box: Over Time → Over Runs] [right box: Over Runs → Over Time]
+//   analytical view:  original → [upper box: Over Time → Over Runs] [lower box: Over Runs → Over Time]
 //                     [|A − B| | A | B]: what the big volume shows (A, B = each box's order, TF or MF)
-// The Over Runs / Over Time cards can be dragged past each other to swap the order: in the normal view, and in each
-// box of the analytical view on its own (so both boxes can be time first, or both member first).
+// The Over Runs / Over Time cards can be dragged past each other to swap the order (the upper one comes first): in
+// the normal view, and in each box of the analytical view on its own (so both boxes can be time first, or both
+// member first).
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import type { Store } from '../app/store';
 import {
@@ -19,6 +20,7 @@ import {
 import type { EnsembleScene } from '../render/ensembleScene';
 import { RUN_MENU, RUN_MENU_ANALYTICAL, TIME_MENU, type RunOp, type TimeOp } from '../stats/ops';
 import { h, select, setSelect } from './dom';
+import { themeFor } from './theme';
 
 export type SlotKind = 'original' | 'runs' | 'time' | 'mfRuns' | 'mfTime' | 'tfTime' | 'tfRuns';
 
@@ -115,7 +117,7 @@ export function createChainCards(
     return st.length === 1 ? `t${st[0]}` : `t${st[0]}…t${st[st.length - 1]}`;
   };
 
-  // ---- the card right of the row: TF − MF (normal view) or TF − MF / TF / MF (analytical view)
+  // ---- the card under the column: TF − MF (normal view) or TF − MF / TF / MF (analytical view)
   const gapBtn = h(
     'button',
     { class: 'btn gapbtn', title: 'Show the order gap TF − MF in the big volume' },
@@ -129,10 +131,10 @@ export function createChainCards(
   });
   const gapCard = h('div', { class: 'card gapcard' }, gapBtn, ...gapViewBtns);
   const gapObj = new CSS2DObject(gapCard);
-  gapObj.center.set(0, 0.5);
-  scene.scene.add(gapObj);
+  gapObj.center.set(0.5, 0);
+  scene.chain.add(gapObj);
 
-  // ---- dragging the Over Runs / Over Time cards (RunTimeGridCardDrag.cs): the card on the left comes first.
+  // ---- dragging the Over Runs / Over Time cards (RunTimeGridCardDrag.cs): the upper card comes first.
   // Each group (the normal view's pair, or one box of the analytical view) swaps on its own.
   const dragCards: Record<Route, Partial<Record<'runs' | 'time', HTMLElement>>> = {
     normal: {},
@@ -170,8 +172,8 @@ export function createChainCards(
       if (moved && other) {
         const mine = card.getBoundingClientRect();
         const theirs = other.getBoundingClientRect();
-        const iAmLeft = mine.left + mine.width / 2 < theirs.left + theirs.width / 2;
-        const timeFirst = kind === 'time' ? iAmLeft : !iAmLeft;
+        const iAmFirst = mine.top + mine.height / 2 < theirs.top + theirs.height / 2;
+        const timeFirst = kind === 'time' ? iAmFirst : !iAmFirst;
         const key = orderKey(group);
         if (timeFirst !== store.get()[key]) {
           dropFrom = { group, kind, x: mine.left + mine.width / 2, y: mine.top + mine.height / 2 };
@@ -386,12 +388,16 @@ export function createChainCards(
   }
 
   return {
-    /** call when the settings change: rebuilds the cards if the row changed, else only updates them */
-    update(s: ViewState) {
+    /**
+     * Call when the settings or the view's size change: rebuilds the cards if the column changed, else only
+     * updates them. `perPx` = view units per pixel at the column (the cards' sizes are in pixels).
+     */
+    update(s: ViewState, perPx: number) {
       const kinds = slotKinds(s);
+      const theme = themeFor(s.colormap, s.colormapReversed); // the frames take its colours
       const preset = !s.analytical && s.question >= 0;
       const key =
-        kinds.join(',') + '|' + s.statSize + '|' + (preset ? `q${s.question}` : s.analytical);
+        [kinds.join(','), s.statSize, preset ? `q${s.question}` : s.analytical, perPx.toFixed(5), theme.accent, theme.tf].join('|');
       // which group's two cards changed places (the normal view's pair, or a box of the analytical view)
       const orders: Record<Route, boolean> = {
         normal: s.timeFirst,
@@ -416,23 +422,22 @@ export function createChainCards(
         objects.length = 0;
         updaters = [];
         for (const g of ['normal', 'tf', 'mf'] as Route[]) dragCards[g] = {};
-        const size = Math.max(0.2, 0.2 + 0.25 * (s.statSize - 0.2));
-        const both = kinds.length > 4; // both routes side by side
-        const gapAfter = both ? [0, 2] : [0];
-        const slots = scene.layoutRow(kinds.length, size, gapAfter, both ? 1.48 : 2.0);
+        const size = Math.max(0.12, 0.12 + 0.15 * (s.statSize - 0.2));
+        const both = kinds.length > 4; // both routes, one under the other
+        const slots = scene.layoutColumn(kinds.length, size, both ? [0, 2] : [0], perPx);
         kinds.forEach((kind, k) => {
           const el = cardFor(kind, preset);
-          el.classList.toggle('compact', both); // five cards in a row: narrower
+          el.classList.add('step');
           const obj = new CSS2DObject(el);
-          obj.center.set(0.5, 1);
-          slots[k].top.add(obj);
+          obj.center.set(0, 0.5);
+          slots[k].card.add(obj);
           objects.push(obj);
         });
         const { leftTF, rightTF } = boxOrders(s);
         const boxFrame = (box: 'tf' | 'mf', timeFirst: boolean) => ({
           from: box === 'tf' ? 1 : 3,
           to: box === 'tf' ? 2 : 4,
-          colour: frameColour(timeFirst),
+          colour: frameColour(timeFirst, theme),
           el: frameLabel(
             timeFirst ? 'TIME FIRST' : 'MEMBER FIRST',
             () => store.set({ gapView: box }),
@@ -449,7 +454,7 @@ export function createChainCards(
                 {
                   from: 1,
                   to: 2,
-                  colour: '#f0a830',
+                  colour: theme.accent,
                   el: frameLabel(
                     s.qMemberFirst ? 'MEMBER FIRST' : 'TIME FIRST',
                     () => {},
@@ -463,7 +468,7 @@ export function createChainCards(
                   {
                     from: 1,
                     to: 2,
-                    colour: '#f0a830',
+                    colour: theme.accent,
                     el: frameLabel(
                       s.timeFirst ? 'TIME FIRST' : 'MEMBER FIRST',
                       showRoute,
@@ -474,17 +479,16 @@ export function createChainCards(
                   },
                 ]
               : [];
-        scene.setFrames(frames, both ? 0.85 : 1.0);
-        // the TF − MF card stands right of the last slot, clear of the frame
-        const last = slots[slots.length - 1].view.root.position;
-        gapObj.position.set(last.x + size * (both ? 0.95 : 1.5), last.y, 0);
+        scene.setFrames(frames);
+        // the TF − MF card hangs under the column, in its middle
+        gapObj.position.set(scene.columnWidth / 2, scene.columnBottom - 8 * perPx, 0);
         // the swap: the two operation volumes (with their cards) glide to their new places (Unity's AnimateSwap)
         for (const g of swapped) {
           const [a, b] = groupSlots(g);
-          const xa = slots[a].view.root.position.x;
-          const xb = slots[b].view.root.position.x;
-          scene.glide(a, xb, xa);
-          scene.glide(b, xa, xb);
+          const ya = slots[a].view.root.position.y;
+          const yb = slots[b].view.root.position.y;
+          scene.glide(a, yb, ya);
+          scene.glide(b, ya, yb);
         }
         if (swapped.length) flyDropped();
       }
@@ -502,9 +506,9 @@ export function createChainCards(
       const nameB = orderName(rightTF);
       const texts = [`|${nameA} − ${nameB}|`, nameA, nameB];
       const tips = [
-        `Show the size of the difference |${nameA} − ${nameB}| (left box − right box) in the big volume`,
-        `Show the left box's result (${nameA}) in the big volume`,
-        `Show the right box's result (${nameB}) in the big volume`,
+        `Show the size of the difference |${nameA} − ${nameB}| (upper box − lower box) in the big volume`,
+        `Show the upper box's result (${nameA}) in the big volume`,
+        `Show the lower box's result (${nameB}) in the big volume`,
       ];
       gapViewBtns.forEach((b, k) => {
         b.style.display = threeWay ? '' : 'none';
@@ -515,19 +519,19 @@ export function createChainCards(
       updaters.forEach((u) => u(s));
       // the analytical view: the chosen route's frame is lit yellow, the other dimmed (TF − MF: both in their colours)
       if (s.analytical) {
-        const lit = '#ffd14d';
-        const dim = '#4a5063';
+        const lit = theme.accent;
+        const dim = theme.dim;
         scene.setFrameColours([
-          s.gapView === 'tf' ? lit : s.gapView === 'mf' ? dim : frameColour(leftTF),
-          s.gapView === 'mf' ? lit : s.gapView === 'tf' ? dim : frameColour(rightTF),
+          s.gapView === 'tf' ? lit : s.gapView === 'mf' ? dim : frameColour(leftTF, theme),
+          s.gapView === 'mf' ? lit : s.gapView === 'tf' ? dim : frameColour(rightTF, theme),
         ]);
       }
     },
   };
 
-  // a box's frame: orange for time first, blue for member first
-  function frameColour(timeFirst: boolean): string {
-    return timeFirst ? '#ff9f43' : '#4fb3ff';
+  // a box's frame: the theme's time-first colour or its member-first colour
+  function frameColour(timeFirst: boolean, theme: { tf: string; mf: string }): string {
+    return timeFirst ? theme.tf : theme.mf;
   }
 
   // clicking the route frame: the big volume shows that route's result (TF − MF off)

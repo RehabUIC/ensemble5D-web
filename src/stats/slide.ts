@@ -58,6 +58,14 @@ export class Slide {
     }
   }
 
+  /**
+   * The prepared table, one entry per run and step (index e * T + t): whether the slid run has a value there, the
+   * step it reads, and how far towards the next step. For the GPU, which reads the data itself (backend/).
+   */
+  get table(): { valid: Uint8Array; i0: Int32Array; w: Float32Array } {
+    return { valid: this.valid, i0: this.i0, w: this.w };
+  }
+
   /** Run e at time t, voxel v, without the slide (the original data). */
   raw(e: number, t: number, v: number): number {
     return valueAt(this.ens, e, t, v);

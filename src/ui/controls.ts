@@ -2,7 +2,7 @@
 // Each control knows how to show the current settings (sync) and how to change them (store.set).
 import type { Store } from '../app/store';
 import type { ViewState } from '../app/state';
-import { h } from './dom';
+import { h, select, setSelect } from './dom';
 
 export interface Control {
   el: HTMLElement;
@@ -141,27 +141,21 @@ export function custom(el: HTMLElement, sync: (s: ViewState) => void = () => {})
   return { el, sync };
 }
 
-/** A dropdown: one option is chosen; options with `disabled` show but cannot be chosen. */
-export function dropdown(
+/** A dropdown with a label in front; options with `disabled` show but cannot be chosen. */
+export function dropdown<T extends string>(
   label: string,
-  items: { value: string; label: string; disabled?: boolean }[],
-  get: (s: ViewState) => string,
-  set: (v: string) => void,
+  options: { value: T; label: string; disabled?: boolean }[],
+  get: (s: ViewState) => T,
+  set: (v: T) => void,
 ): Control {
-  const sel = h(
-    'select',
-    { class: 'dd' },
-    ...items.map((it) => {
-      const o = h('option', { value: it.value }, it.label);
-      o.disabled = !!it.disabled;
-      return o;
-    }),
-  );
-  sel.addEventListener('change', () => set(sel.value));
+  const el = select(options, options[0].value, set);
+  options.forEach((o, i) => {
+    if (o.disabled) el.options[i].disabled = true;
+  });
   return {
-    el: h('label', { class: 'opt' }, h('span', { class: 'lbl' }, label), sel),
-    sync(s) {
-      if (document.activeElement !== sel) sel.value = get(s);
+    el: h('label', { class: 'opt row' }, h('span', { class: 'lbl' }, label), el),
+    sync: (s) => {
+      if (document.activeElement !== el) setSelect(el, get(s));
     },
   };
 }
@@ -177,4 +171,16 @@ export function group(when: (s: ViewState) => boolean, rows: Control[]): Control
       if (on) rows.forEach((r) => r.sync(s));
     },
   };
+}
+
+/** Shows the controls only while `show` is true (e.g. the lighting rows only in a lit render mode). */
+export function when(show: (s: ViewState) => boolean, ...controls: Control[]): Control[] {
+  return controls.map((c) => ({
+    el: c.el,
+    sync(s) {
+      const on = show(s);
+      c.el.style.display = on ? '' : 'none';
+      if (on) c.sync(s);
+    },
+  }));
 }

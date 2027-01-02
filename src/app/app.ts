@@ -1,6 +1,7 @@
 // app.ts — wires the parts together: data → settings (store) → statistics (compute) → 3D view and panels.
 // The only file that knows about all the others. When the settings change, `refresh` runs once per frame.
 import * as THREE from 'three';
+import type { Stats } from '../backend/statsBackend';
 import type { Ensemble } from '../data/ensemble';
 import { EnsembleScene } from '../render/ensembleScene';
 import { drawArrows, drawCores } from '../render/markers';
@@ -12,13 +13,18 @@ import { FlowArrows } from '../render/flowArrows';
 import { loadVelocity, type Velocity } from '../data/loadEnsemble';
 import { travelFromFlow, type Travel } from '../data/travel';
 import { createTabSync } from './tabSync';
+import type { SliceRoom } from '../render/slicePlanes';
+import { sliceCuts } from '../render/sliceView';
 import { createViewer } from '../render/viewer';
+import { lightDirection } from '../render/transfer';
 import { styleIndex } from '../render/volumeView';
 import type { Plan } from '../ask/ask';
 import { centroid } from '../stats/centroid';
 import { presetOps, questionView } from '../stats/questions';
 import { createChainCards, slotKinds, type SlotKind } from '../ui/chainCards';
 import { h } from '../ui/dom';
+import { applyTheme, themeFor, type Theme } from '../ui/theme';
+import { createReadingCard } from '../ui/readingCard';
 import { createRunCards } from '../ui/runCards';
 import { createSettingsPanel } from '../ui/settingsPanel';
 import { createTimeline } from '../ui/timeline';
@@ -80,9 +86,10 @@ function firstVoxelOf(ens: Ensemble): [number, number, number] {
   return best;
 }
 
-export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): void {
+export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string, stats: Stats): void {
   const store = createStore<ViewState>(initialState(ens, datasetId));
-  const computer = new Computer(ens);
+  // (a result that arrives later asks for the page to be drawn again)
+  const computer = new Computer(ens, stats, () => (pending = true));
   const aligner = createAligner(ens, store, computer);
 
   // ---- the page
@@ -97,12 +104,21 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     { class: 'btn', title: 'Delete the activated core (click its voxel first)' },
     '🗑 core',
   );
+  // where the statistics run (the GPU or the CPU), and a dot while they are being worked out
+  const statsChip = h('span', { class: 'stats-chip' });
+  const showStatsBackend = () => {
+    statsChip.textContent = stats.kind === 'gpu' ? 'GPU' : 'CPU';
+    statsChip.title = [`Statistics run on: ${stats.label}`, ...stats.notes].join('\n');
+  };
+  stats.onChange = showStatsBackend; // a back end can stop: the next one takes over
+  showStatsBackend();
   const topLeft = h(
     'div',
     { class: 'topleft' },
     h('span', { class: 'title' }, ens.meta.title ?? datasetId),
     addCoreBtn,
     delCoreBtn,
+    statsChip,
   );
   const optionsBtn = h('button', { class: 'btn' }, 'Hide options');
   const iconBtn = (title: string, svg: string, onclick: () => void) => {
@@ -137,6 +153,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
 
   const runCards = createRunCards(store, ens.runNames);
   const timeline = createTimeline(store, ens.T);
+  const reading = createReadingCard(ens.runNames, ens.T);
   const actions = {
     resetTurn: () => store.set({ yaw: 0, pitch: 0 }),
     computeAlignment: () => aligner.compute(),
@@ -227,7 +244,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   };
   const panel = createSettingsPanel(store, ens, actions, computer.questions);
   const chain = createChainCards(store, scene, ens.T, ens.runNames, ens.meta.data_max);
-  root.append(runCards.root, timeline.root, panel.root);
+  root.append(runCards.root, timeline.root, reading.root, panel.root);
 
   // ---- cores
   let nextCoreId = 1;
@@ -303,6 +320,9 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     rowRelease: () => tables.rowRelease(),
     rowHover: (ray) => tables.rowHoverAt(ray),
     tableUnder: (ray) => tables.tableUnder(ray),
+    slicePress: (ray) => scene.slices.press(ray),
+    sliceDrag: (ray) => scene.slices.drag(ray),
+    sliceRelease: () => scene.slices.release(),
     changed: () => drawMarkers(store.get()),
   });
   attachInput(viewer.canvas, {
@@ -315,12 +335,21 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       if (!store.get().bento) picker.drag(ndc); // dragging a Bento box does nothing
     },
     release: () => picker.release(),
-    hover: (ndc) => (store.get().bento ? bentoInput.hover(ndc) : picker.hover(ndc)),
-    turn: (dYaw, dPitch) =>
+    hover: (ndc) => {
+      const inBento = store.get().bento;
+      if (inBento) bentoInput.hover(ndc);
+      else picker.hover(ndc);
+      // over a slice guide: a crosshair, as a press there places the core
+      const onSlice = !inBento && scene.slices.under(worldRay(viewer.camera, ndc)) >= 0;
+      viewer.canvas.style.cursor = onSlice ? 'crosshair' : '';
+    },
+    turn: (dYaw, dPitch) => {
+      turningUntil = performance.now() + TURN_REST_MS;
       store.set((s) => ({
         yaw: ((((s.yaw - dYaw + 180) % 360) + 360) % 360) - 180,
         pitch: s.turnBothAxes ? Math.max(-89, Math.min(89, s.pitch - dPitch)) : s.pitch,
-      })),
+      }));
+    },
     move: (dx, dy, dz) => scene.moveMain(dx, dy, dz),
   });
 
@@ -528,6 +557,9 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
   });
 
   // ---- one refresh per frame at most
+  // (turningUntil: the volume counts as turning until this time; then one more refresh restores the full sampling)
+  const TURN_REST_MS = 220;
+  let turningUntil = 0;
   let pending = true;
   let lastFrame = performance.now();
   store.subscribe(() => (pending = true));
@@ -537,13 +569,19 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     const dt = (now - lastFrame) / 1000;
     if (picker.tick(dt)) drawMarkers(store.get());
     lastFrame = now;
+    if (turningUntil > 0 && now >= turningUntil) {
+      turningUntil = 0;
+      pending = true;
+    }
     if (pending) {
       pending = false;
       refresh(store.get());
     }
+    updateSlices(store.get(), dt);
     tables.frame(dt);
+    statsChip.classList.toggle('busy', computer.busy);
   });
-  viewer.onResize.add(() => layoutPanels(store.get()));
+  viewer.onResize.add(() => (pending = true)); // the step column is laid out in pixels
 
   function stageOf(kind: SlotKind, c: Computed, s: ViewState): Stage | undefined {
     switch (kind) {
@@ -583,7 +621,20 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     return c.original;
   }
 
+  // the page's colours follow the colour map (ui/theme.ts)
+  let shownTheme: Theme | null = null;
+  function useTheme(s: ViewState): void {
+    const theme = themeFor(s.colormap, s.colormapReversed);
+    if (theme === shownTheme) return;
+    shownTheme = theme;
+    applyTheme(theme);
+    (viewer.scene.background as THREE.Color).set(theme.bg);
+    scene.setTheme(theme);
+    bento.setTheme(theme.accent, theme.text);
+  }
+
   function refresh(s: ViewState): void {
+    useTheme(s);
     const c = computer.run(s);
     // with the value window on, the overlays (original, δ, and a route whose two operations are "none") are drawn
     // from the source values and windowed in the shader, so the cut between voxels is smooth (as in Unity)
@@ -609,20 +660,37 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     }
     const shown = (st: Stage): Stage => swap.get(st) ?? st;
 
+    // while the volume turns, half the sampling rate keeps the turn smooth; the full rate returns when it rests
+    const turning = s.adaptiveQuality && performance.now() < turningUntil;
+    const light = lightDirection(s.lightAzimuth, s.lightElevation);
     const look = (st: Stage) => ({
       style: styleIndex(s.style),
       // colour by run / time: every volume that holds the data (not a statistic) shows the frames' colours
       colorBy: st.keys && s.colorBy !== 'value' ? (s.colorBy === 'run' ? 1 : 2) : 0,
-      opacity: s.opacity,
-      // a windowed source stage: the colour runs over the window, brightest at "brightest at" of it
+      colormap: s.colormap,
+      colormapReversed: s.colormapReversed,
+      // a windowed source stage: the colour runs over the window, up to the colour range's top
       vMin: st.win ? st.win[0] : (st.vMin ?? 0),
       vMax: st.win ? st.win[0] + (st.win[1] - st.win[0]) * s.brightAt : st.vMax,
       winLo: st.win ? st.win[0] : -1e9,
       winHi: st.win ? st.win[1] : 1e9,
-      steps: s.raySteps,
-      shading: s.shading,
-      depthFade: s.depthFade,
+      opacity: s.opacity,
+      opacityFrom: s.opacityFrom,
+      opacityTo: s.opacityTo,
+      opacityGamma: s.opacityGamma,
       valueOpaque: s.transparencyByValue ? 0 : 1,
+      edge: s.edgeEmphasis,
+      silhouette: s.silhouette,
+      shading: s.shading,
+      ambient: s.ambient,
+      diffuse: s.diffuse,
+      specular: s.specular,
+      shininess: s.shininess,
+      light,
+      depthFade: s.depthFade,
+      rate: s.sampleRate * (turning ? 0.5 : 1),
+      jitter: s.jitter,
+      cubic: s.cubic,
       level: st.win
         ? st.win[0] + (st.win[1] - st.win[0]) * s.solidLevel
         : s.solidLevel * (st.vMax / Math.max(s.brightAt, 1e-6)),
@@ -635,7 +703,18 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     const drawn = shown(mainStage);
     scene.main.setValues(drawn.values, ens.X, ens.Y, ens.Z);
     if (drawn.keys && s.colorBy !== 'value') scene.main.setKeys(drawn.keys);
-    scene.main.setLook(look(drawn));
+    const mainLook = look(drawn);
+    scene.main.setLook(mainLook);
+    // the transfer-function preview shows what the big volume holds
+    panel.setScale({
+      values: drawn.values,
+      vMin: mainLook.vMin,
+      vMax: mainLook.vMax,
+      winLo: mainLook.winLo,
+      winHi: mainLook.winHi,
+      level: mainLook.level,
+    });
+    reading.setScale(mainLook.vMin, mainLook.vMax);
     scene.main.setCrop(s.crop);
     scene.cropBox.visible = s.showCropBox;
     scene.cropBox.scale.set(s.crop.x1 - s.crop.x0, s.crop.y1 - s.crop.y0, s.crop.z1 - s.crop.z0);
@@ -647,7 +726,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     scene.setTurn(s.yaw, s.pitch, s.initialRot);
 
     // the small volumes and their cards
-    chain.update(s);
+    chain.update(s, pxSize());
     const kinds = slotKinds(s);
     kinds.forEach((kind, k) => {
       const found = stageOf(kind, c, s);
@@ -719,6 +798,7 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
       : null;
     runCards.update(s, dots);
     timeline.update(s);
+    reading.update(s);
     panel.update(s);
     addCoreBtn.disabled = s.cores.length >= MAX_CORES;
     delCoreBtn.disabled = !(active && s.armed); // only an activated core can be deleted
@@ -727,9 +807,53 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     layoutPanels(s);
   }
 
+  // ---- the slice guides: three flat cuts through the activated core's voxel, beside the big volume. They show
+  // while the core is activated (it can be moved) and fade in and out.
+  let sliceAlpha = 0;
+  function updateSlices(s: ViewState, dt: number): void {
+    const core = s.armed && s.sliceGuides && !s.bento ? activeCore(s) : undefined;
+    if (core)
+      scene.slices.update(scene.main.box, offsetQuat(s.initialRot), sliceRoom(s), {
+        at: EnsembleScene.voxelLocal(core.voxel, dims),
+        voxel: core.voxel,
+        dims,
+        colour: CORE_COLOURS[(core.number - 1) % CORE_COLOURS.length],
+      });
+    const target = core ? 1 : 0;
+    if (sliceAlpha === target) return;
+    const step = dt / 0.15;
+    sliceAlpha = target ? Math.min(1, sliceAlpha + step) : Math.max(0, sliceAlpha - step);
+    scene.slices.setAlpha(sliceAlpha);
+    drawMarkers(s); // the cuts' outlines inside the volume fade with them
+  }
+
+  /** The free part of the view around the big volume, for the slice guides (its root's units). */
+  function sliceRoom(s: ViewState): SliceRoom {
+    const el = viewer.renderer.domElement;
+    const cam = viewer.camera;
+    const depth = Math.max(cam.position.z - scene.mainOffset.z, 0.1);
+    const perPx =
+      (2 * depth * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) / Math.max(el.clientHeight, 1);
+    // the picture is centred in the view without the step column and the settings panel (viewer.setInsets)
+    const covered = leftInset(s) + (s.settingsOpen ? 332 : 0);
+    const half = (Math.max(el.clientWidth - covered, 100) / 2) * perPx;
+    const { x, y } = scene.mainOffset;
+    const k = scene.main.root.scale.x;
+    // the lowest free point: just above the timeline (86 px from the view's bottom)
+    const bottom = cam.position.y - (el.clientHeight / 2 - 86) * perPx;
+    return {
+      // on the left the run cards stand (136 px with their margins); on the right a small margin
+      left: (half + x - 136 * perPx) / k,
+      right: (half - x - 12 * perPx) / k,
+      down: (y - bottom) / k,
+      label: (19 * perPx) / k,
+    };
+  }
+
   // the cores' markers, the move arrows and the crop handles
   function drawMarkers(s: ViewState): void {
     const off = offsetQuat(s.initialRot);
+    const cuts = sliceCuts(scene.main.box.scale, off);
     const axes = [0, 1, 2].map((a) => visualAxis(a, off).b);
     const voxelSize = new THREE.Vector3(1 / ens.X, 1 / ens.Y, 1 / ens.Z);
     drawCores(
@@ -743,6 +867,8 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
         active: core.id === s.activeCore,
         lineAlpha: core.id === s.activeCore ? picker.state.lineAlpha : 0,
         axes,
+        cuts: core.id === s.activeCore ? cuts : undefined,
+        cutAlpha: sliceAlpha,
       })),
     );
     const act = activeCore(s);
@@ -826,11 +952,35 @@ export function startApp(root: HTMLElement, ens: Ensemble, datasetId: string): v
     return false;
   }
 
+  /** View units per pixel at the step column's depth (z = 0). */
+  function pxSize(): number {
+    const cam = viewer.camera;
+    const visH = 2 * cam.position.z * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+    return visH / Math.max(viewer.renderer.domElement.clientHeight, 1);
+  }
+
+  /** The width the step column covers on the left (pixels); the Bento box has no column. */
+  function leftInset(s: ViewState): number {
+    return s.bento ? 0 : Math.round(scene.columnWidth / pxSize());
+  }
+
   function layoutPanels(s: ViewState): void {
     const right = s.settingsOpen ? 344 : 12;
     // HeadCAVE: the picture is the whole monitor (a window into the room), so it is not shifted for the panel
-    viewer.setRightInset(s.settingsOpen && s.viewMode !== 'headcave' ? 332 : 0);
+    const insetL = s.viewMode === 'headcave' ? 0 : leftInset(s);
+    const insetR = s.settingsOpen && s.viewMode !== 'headcave' ? 332 : 0;
+    viewer.setInsets(insetL, insetR);
+    // the step column stands right of the run cards (136 px with their margins)
+    const w = viewer.renderer.domElement.clientWidth;
+    scene.chain.position.x = (136 - w / 2 + (insetR - insetL) / 2) * pxSize();
     timeline.setWidth(window.innerWidth - right - 24);
+    // the Reading card stands in the bottom right corner of the free view, above the timeline
+    reading.root.style.right = `${right}px`;
+    // …and right of the big volume and the slice guide under it (the box unturned, at the column's depth)
+    const centre = (w + insetL - insetR) / 2 + scene.mainOffset.x / pxSize();
+    const boxHalf = (scene.main.box.scale.x * scene.main.root.scale.x) / 2 / pxSize();
+    const beside = w - (right - 12) - (centre + boxHalf) - 24;
+    reading.setWidth(Math.min(400, window.innerWidth - right - 160, Math.max(260, beside)));
   }
 
   // start with one core in the middle, as the Unity viewer's first core

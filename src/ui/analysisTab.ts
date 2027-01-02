@@ -19,6 +19,7 @@ import {
 } from '../stats/questions';
 import { createAskPanel, type AskActions } from './askPanel';
 import { check, custom, section, sliderOf, type Control } from './controls';
+import { readingOf, readingText } from './readingCard';
 import { h } from './dom';
 
 export interface AnalysisActions extends AskActions {
@@ -111,6 +112,11 @@ export function analysisTab(
     frac.el.style.display = fracOn ? '' : 'none';
     [hideNoise, frac, radius].forEach((c) => c.sync(s));
     if (!asking || !q.in) return;
+    // no preset question (the Analytical view with its own menus): the answer is the reading of what is shown
+    if (s.question < 0) {
+      const r = readingOf(s, ens.runNames, ens.T);
+      answer.textContent = r ? readingText(r) : '';
+    }
     // the texts follow the engine's last evaluation
     const key = JSON.stringify([
       s.question,
@@ -132,11 +138,12 @@ export function analysisTab(
     ]);
     if (key === lastKey) return;
     lastKey = key;
-    answer.textContent = q.perVoxelMode
-      ? PER_VOXEL_READ
-      : s.question >= 0 && s.question < PRESET_READ.length
-        ? `→ ${PRESET_READ[s.question]}`
-        : '';
+    if (s.question >= 0)
+      answer.textContent = q.perVoxelMode
+        ? PER_VOXEL_READ
+        : s.question < PRESET_READ.length
+          ? `→ ${PRESET_READ[s.question]}`
+          : '';
     formula.textContent = q.formula();
     const n = q.compositionNotes();
     notes.textContent = n;

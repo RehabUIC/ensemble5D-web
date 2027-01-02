@@ -35,7 +35,8 @@ export interface ChainResult {
 }
 
 // σ that read a run's whole timeline the same with or without the slide (mean, max, min of a shifted run)
-const shiftInvariant = (s: TimeOp) => s === 'mean' || s === 'max' || s === 'min' || s === 'none';
+export const shiftInvariant = (s: TimeOp) =>
+  s === 'mean' || s === 'max' || s === 'min' || s === 'none';
 
 /** Member first on every voxel. */
 export function memberFirst(

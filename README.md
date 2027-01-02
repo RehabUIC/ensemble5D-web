@@ -40,6 +40,7 @@ npm run dev
 | -------------------- | ------------------------------------------ |
 | `src/data/`          | Loading a dataset                          |
 | `src/stats/`         | The statistics (pure maths, tested)        |
+| `src/backend/`       | Where the statistics run: GPU or CPU       |
 | `src/render/`        | The 3D view (three.js)                     |
 | `src/ui/`            | Controls and the core table                |
 | `src/app/`           | Wires the parts together                   |
@@ -50,6 +51,58 @@ npm run dev
 1. A control changes the **state** (`src/app/state.ts`, held in a small store).
 2. `src/app/compute.ts` recomputes only what that change touches (results are cached).
 3. The volumes, cards and core tables redraw from the new results, at most once per frame.
+
+### Where the statistics run
+
+The Over Runs / Over Time statistics of whole volumes (both routes) are worked out off the page's own thread.
+When the app loads it checks the computer (`src/backend/statsBackend.ts`):
+
+| Found                                | The statistics run on                                       |
+| ------------------------------------ | ----------------------------------------------------------- |
+| WebGPU in the browser and a GPU      | the GPU, as a compute shader (`src/backend/chainShader.ts`) |
+| no WebGPU, no GPU, or data too large | the CPU's threads, as web workers (the same code as below)  |
+| no worker threads (a page from disk) | the page's own thread (`src/stats/chain.ts`)                |
+
+A back end is used only after it has given the CPU's results on a sample of the data. If the GPU or a thread
+stops while the app runs, the next row takes over and the work is done again. The chip beside the core buttons
+shows which one is in use (hover it for the reason); `?compute=threads` or `?compute=main` in the address picks a
+lower row. The results are the same on every row: the threads' to the last digit, the GPU's to about six digits
+(it works with 32-bit numbers).
+
+### How a volume is drawn
+
+Settings → Rendering … Quality. Every volume (the big one, the small ones, the Bento box) is drawn with the same
+settings by one ray-marching shader (`src/render/volumeShader.ts`).
+
+| Group             | What it sets                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| Rendering         | The mode: Composite (direct volume rendering), MIP, Isosurface, Shells; three Composite presets  |
+| Transfer function | Value → colour (a colour map and its range) and value → opacity (a ramp, its curve, the density) |
+| Lighting          | Ambient, diffuse, specular, shininess, and where the key light stands                            |
+| Depth cues        | Depth fade, silhouettes                                                                          |
+| Quality           | Samples per voxel, trilinear / tricubic, jitter, half the sampling while turning                 |
+
+- The picture under "Transfer function" shows the values in the big volume (bars), their opacity (line) and their
+  colour (bar below, with the values at its ends). The tables use the same colour map.
+- Sampling is set in samples per voxel, so it means the same for every data set; opacity is corrected for the step
+  length, so the picture keeps its look when the sampling changes.
+- A data set can open with its own look: any of these settings in its `meta.json` under `"view"`.
+
+### How a core is placed
+
+A core is a picked voxel. Click its voxel in the big volume to activate it; then:
+
+- drag the voxel: it follows the mouse to the brightest point under it;
+- drag an arrow (X red, Y green, Z blue): it moves along that axis;
+- use the **slice guides**: three flat cuts of the volume through the voxel stand around the volume while the core is
+  activated — the sagittal cut on the left (across X, the volume seen from its left), the coronal cut on the right
+  (across Z, seen from the front) and the axial cut under it (across Y, seen from above: what is farther from you is
+  higher). A crosshair marks the voxel on each; press or drag on a cut and the core goes there. The cuts
+  show the values the big volume shows, in its colours, and the faint rectangles inside the volume show where they
+  lie. Settings → Cores switches them off.
+
+The code: `src/render/sliceView.ts` (the panels), `src/render/slicePlanes.ts` (which cut is which, tested),
+`src/app/picker.ts` (the mouse).
 
 ### The data sets
 

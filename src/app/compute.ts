@@ -1,10 +1,11 @@
 // compute.ts — turns the settings into volumes to show. Each part is cached by the settings it reads,
 // so changing a colour does not recompute the statistics (the Unity viewer's "keys", in one place).
+// The routes' statistics on whole volumes are worked out by a back end (the GPU, or CPU threads: backend/): they
+// arrive a little later. Until then the last result is shown; `onReady` says when to draw again.
+import type { StatsBackend } from '../backend/job';
 import { makeEnsemble, type Ensemble } from '../data/ensemble';
 import {
   compose,
-  memberFirst,
-  timeFirst,
   type ChainResult,
   type Composed,
   type Route,
@@ -96,17 +97,55 @@ export function questionInputs(
   };
 }
 
+/** A value that is worked out elsewhere and arrives later (Computer.later). */
+interface Slot<T> {
+  /** the last value that arrived, and what it was worked out for */
+  value: T | undefined;
+  key: string;
+  /** what is wanted now, and how to get it (null: it is here, or on its way) */
+  want: string;
+  make: (() => Promise<T>) | null;
+  running: boolean;
+  /** a key whose job failed: not tried again */
+  failed: string;
+}
+
+/** One route's two volumes, as they came from the back end: for which route, and for which settings (`key`). */
+interface RouteValues {
+  result: ChainResult;
+  route: Route;
+  key: string;
+}
+
 export class Computer {
   private cache = new Map<string, { key: string; value: unknown }>();
+  private slots = new Map<string, Slot<unknown>>();
+  /** counts the changes of the data itself: results for the data before a change are dropped */
+  private epoch = 0;
+  private jobs = 0;
+  /** the route last shown in each order: shown again while another route's first result is on its way */
+  private shownRoute: { mf?: RouteValues; tf?: RouteValues } = {};
   readonly questions: Questions;
   private answerKey = '';
   private pickKey = '';
-  constructor(private readonly base: Ensemble) {
+  constructor(
+    private readonly base: Ensemble,
+    private readonly backend: StatsBackend,
+    /** called when a result has arrived: the page is to be drawn again */
+    private readonly onReady: () => void,
+  ) {
     this.questions = new Questions(base);
+  }
+
+  /** Statistics are being worked out: what is shown is not yet the result for the settings. */
+  get busy(): boolean {
+    return this.jobs > 0;
   }
 
   /** The data itself changed (the alignment): forget everything computed from it. */
   reset(): void {
+    this.epoch++;
+    this.slots.clear();
     this.cache.clear();
     this.answerKey = ''; // the question engine reads the same (changed) array: it recomputes on its next use
     this.pickKey = '';
@@ -160,10 +199,64 @@ export class Computer {
     return value;
   }
 
+  /**
+   * A value that takes time (the back end works it out): returns the one for `key` once it is here; until then it
+   * asks for it and returns the last one that arrived (undefined: none yet). `onReady` is called when it arrives.
+   * While one is on its way only the newest request is kept, so dragging a slider does not queue up work.
+   */
+  private later<T>(name: string, key: string, make: () => Promise<T>): T | undefined {
+    let slot = this.slots.get(name) as Slot<T> | undefined;
+    if (!slot) {
+      slot = { value: undefined, key: '', want: key, make: null, running: false, failed: '' };
+      this.slots.set(name, slot as Slot<unknown>);
+    }
+    slot.want = key;
+    if (slot.value !== undefined && slot.key === key) {
+      slot.make = null;
+      return slot.value;
+    }
+    if (slot.failed === key) return slot.value;
+    slot.make = make;
+    if (!slot.running) this.start(slot);
+    return slot.value;
+  }
+
+  private start<T>(slot: Slot<T>): void {
+    const key = slot.want;
+    const make = slot.make!;
+    const epoch = this.epoch;
+    slot.make = null;
+    slot.running = true;
+    this.jobs++;
+    make()
+      .then(
+        (value) => {
+          if (epoch !== this.epoch) return; // the data changed meanwhile
+          // kept, unless the value already here is the wanted one (the request went back to it meanwhile)
+          if (key === slot.want || slot.key !== slot.want) {
+            slot.value = value;
+            slot.key = key;
+          }
+        },
+        (err: unknown) => {
+          console.error('[statistics] a job failed:', err);
+          slot.failed = key;
+        },
+      )
+      .finally(() => {
+        this.jobs--;
+        slot.running = false;
+        if (epoch === this.epoch && slot.want !== key && slot.make) this.start(slot); // the newest request
+        this.onReady();
+      });
+  }
+
   run(s: ViewState): Computed {
     const ens = this.memo('ens', [s.windowOn, s.windowLo, s.windowHi], () =>
       s.windowOn ? windowData(this.base, s.windowLo, s.windowHi) : this.base,
     );
+    // names the values of `ens` for the back end (which keeps its own copy of them)
+    const dataKey = JSON.stringify([this.epoch, s.windowOn ? [s.windowLo, s.windowHi] : null]);
     const slide = this.memo(
       'slide',
       [s.windowOn, s.windowLo, s.windowHi, s.delta],
@@ -180,62 +273,82 @@ export class Computer {
     const selKey = [s.windowOn, s.windowLo, s.windowHi, sel];
     const composeKey = [...selKey, s.showTrail, s.trailLength, s.trailEndSize, s.colorBy];
 
-    const original = this.memo('original', composeKey, () =>
-      stageOfComposed(
-        compose(ens, slide, sel, {
-          slid: false,
-          trail: s.showTrail,
-          trailLength: s.trailLength,
-          trailEndSize: s.trailEndSize,
-          colorBy: s.colorBy,
-        }),
-        dataScale,
-      ),
+    // the values are kept apart from their colour scale, so moving the colour range recomputes nothing
+    const originalData = this.memo('originalData', composeKey, () =>
+      compose(ens, slide, sel, {
+        slid: false,
+        trail: s.showTrail,
+        trailLength: s.trailLength,
+        trailEndSize: s.trailEndSize,
+        colorBy: s.colorBy,
+      }),
     );
+    const original = this.memo('original', [composeKey, dataScale], () =>
+      stageOfComposed(originalData, dataScale),
+    );
+    const slidData = slide.identity
+      ? originalData
+      : this.memo('slidData', [...composeKey, s.delta], () =>
+          compose(ens, slide, sel, {
+            slid: true,
+            trail: false,
+            trailLength: 0,
+            trailEndSize: 1,
+            colorBy: s.colorBy,
+          }),
+        );
     const slid = slide.identity
       ? original
-      : this.memo('slid', [...composeKey, s.delta], () =>
-          stageOfComposed(
-            compose(ens, slide, sel, {
-              slid: true,
-              trail: false,
-              trailLength: 0,
-              trailEndSize: 1,
-              colorBy: s.colorBy,
-            }),
-            dataScale,
-          ),
+      : this.memo('slid', [composeKey, s.delta, dataScale], () =>
+          stageOfComposed(slidData, dataScale),
         );
     const out: Computed = { ens, slide, sel, original, slid };
     if (s.windowOn) {
       // the same overlays from the source values: drawn with the window in the shader, smooth between voxels
       const win: [number, number] = [s.windowLo, s.windowHi];
       const rawSlide = this.memo('rawSlide', [s.delta], () => new Slide(this.base, s.delta));
-      const view = (slid: boolean, shownStage: Stage): Stage => ({
-        ...shownStage,
-        values: windowSource(slide, rawSlide, sel, slid, win, this.base.N3),
-        win,
-      });
+      const source = (name: string, slid: boolean, key: unknown) =>
+        this.memo(name, key, () => windowSource(slide, rawSlide, sel, slid, win, this.base.N3));
       if (!s.showTrail) {
-        out.originalView = this.memo('originalView', [...composeKey, win], () =>
-          view(false, original),
-        );
+        out.originalView = {
+          ...original,
+          values: source('originalView', false, [...composeKey, win]),
+          win,
+        };
         out.slidView = slide.identity
           ? out.originalView
-          : this.memo('slidView', [...composeKey, s.delta, win], () => view(true, slid));
+          : { ...slid, values: source('slidView', true, [...composeKey, s.delta, win]), win };
       }
     }
     if (!s.showStats && !questionMode(s)) return out;
 
-    const routeKey = (r: Route) => [...selKey, s.delta, r, s.brightAt];
-    const mfOf = (r: Route) =>
-      this.memo('mf:' + JSON.stringify([r.rho, r.sigma]), routeKey(r), () =>
-        chainStages(memberFirst(ens, slide, sel, r), r, true, dataMax, s.brightAt),
-      );
-    const tfOf = (r: Route) =>
-      this.memo('tf:' + JSON.stringify([r.rho, r.sigma]), routeKey(r), () =>
-        chainStages(timeFirst(ens, slide, sel, r), r, false, dataMax, s.brightAt),
-      );
+    // the statistics are kept apart from their colour scales (as the data above)
+    const routeKey = (r: Route) => JSON.stringify([this.epoch, ...selKey, s.delta, r]);
+    const delta = s.delta;
+    const routeOf = (order: 'mf' | 'tf', r: Route) => {
+      const id = order + ':' + JSON.stringify([r.rho, r.sigma]);
+      const key = routeKey(r);
+      const got: RouteValues =
+        this.later(id + ':values', key, () =>
+          this.backend
+            .chain({ ens, dataKey, order, sel, route: r, delta })
+            .then((result) => ({ result, route: r, key })),
+        ) ??
+        this.shownRoute[order] ?? // this route's first result is on its way: the route shown before stays
+        this.memo('empty', [ens.N3], () => ({
+          result: { first: new Float32Array(ens.N3), final: new Float32Array(ens.N3) },
+          route: r,
+          key: 'empty',
+        }));
+      this.shownRoute[order] = got;
+      // (the stages are made for the route and settings the values were worked out for, which may be the last ones)
+      return this.memo(id, [got.key, s.brightAt], () => ({
+        ...chainStages(got.result, got.route, order === 'mf', dataMax, s.brightAt),
+        key: got.key,
+      }));
+    };
+    const mfOf = (r: Route) => routeOf('mf', r);
+    const tfOf = (r: Route) => routeOf('tf', r);
 
     if (questionMode(s)) {
       // the Analytical view: each route its own operations; a preset: one pair for both routes
@@ -247,9 +360,11 @@ export class Computer {
         : { rho: s.qRho, sigma: s.qSigma, oneRun: s.oneRun };
       // each box in its own order: tf = the left box (time first by default), mf = the right box (member first)
       const { leftTF, rightTF } = boxOrders(s);
-      out.tf = leftTF ? tfOf(tfRoute) : mfOf(tfRoute);
-      out.mf = rightTF ? tfOf(mfRoute) : mfOf(mfRoute);
-      out.gap = gapStage(out.tf.final, out.mf.final, s.brightAt);
+      const tf = (out.tf = leftTF ? tfOf(tfRoute) : mfOf(tfRoute));
+      const mf = (out.mf = rightTF ? tfOf(mfRoute) : mfOf(mfRoute));
+      out.gap = this.memo('gap', [tf.key, mf.key, s.brightAt], () =>
+        gapStage(tf.final, mf.final, s.brightAt),
+      );
       return out;
     }
     const route: Route = { rho: s.overRuns, sigma: s.overTime, oneRun: s.oneRun };
@@ -258,9 +373,11 @@ export class Computer {
     out.final = chosen.final;
     if (s.showGap) {
       const other = s.timeFirst ? mfOf(route) : tfOf(route);
-      const tf = s.timeFirst ? chosen.final : other.final;
-      const mf = s.timeFirst ? other.final : chosen.final;
-      out.gap = gapStage(tf, mf, s.brightAt);
+      const tf = s.timeFirst ? chosen : other;
+      const mf = s.timeFirst ? other : chosen;
+      out.gap = this.memo('gap', [tf.key, mf.key, s.brightAt], () =>
+        gapStage(tf.final, mf.final, s.brightAt),
+      );
     }
     return out;
   }

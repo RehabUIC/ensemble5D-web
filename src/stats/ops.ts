@@ -56,6 +56,19 @@ export function timeUnits(op: TimeOp, input: Units): Units {
   return input;
 }
 
+// ---------------------------------------------------------------- ties
+// Which step is the peak (argmax) and whether a value is above the threshold (frac > h) are yes / no questions.
+// Where two candidates are equal — two steps of a plateau, a value on the threshold; common in 8-bit data — the
+// last digit of the arithmetic would decide, and that digit is not the same on every computer (64-bit numbers on
+// the CPU, 32-bit on the GPU). So numbers this close count as equal: the earlier step stays the peak, a value
+// on the threshold is not above it. The same rule is in the GPU's shader (backend/chainShader.ts).
+
+/** relative difference under which two numbers count as equal */
+export const TIE = 1e-5;
+/** x is above y by more than a tie */
+export const above = (x: number, y: number): boolean =>
+  x > y && x - y > TIE * Math.max(Math.abs(x), Math.abs(y));
+
 // ---------------------------------------------------------------- small helpers on n values of `v`
 // (they read the first n entries, so one scratch array can be reused for every voxel)
 
@@ -96,7 +109,7 @@ function minOf(v: ArrayLike<number>, n: number): number {
 }
 function fracAbove(v: ArrayLike<number>, n: number, h: number): number {
   let a = 0;
-  for (let k = 0; k < n; k++) if (v[k] > h) a++;
+  for (let k = 0; k < n; k++) if (above(v[k], h)) a++;
   return a / n;
 }
 
@@ -182,20 +195,22 @@ export function sigma(
   let sq = 0;
   let mx = -Infinity;
   let mn = Infinity;
+  let peak = 0; // the value at the peak's step: a later step takes the peak only when it is above it (see ties)
   let arg = 0;
-  let above = 0;
+  let over = 0;
   for (let j = 0; j < n; j++) {
     const x = v[j];
     if (Number.isNaN(x)) continue;
+    if (cnt === 0 || above(x, peak)) {
+      peak = x;
+      arg = j;
+    }
     scratch[cnt++] = x;
     sum += x;
     sq += x * x;
-    if (x > mx) {
-      mx = x;
-      arg = j;
-    }
+    if (x > mx) mx = x;
     if (x < mn) mn = x;
-    if (x > ctx.h) above++;
+    if (above(x, ctx.h)) over++;
   }
   if (cnt === 0) return NaN;
   switch (op) {
@@ -211,7 +226,7 @@ export function sigma(
     case 'std':
       return Math.sqrt(Math.max(0, sq / cnt - (sum / cnt) * (sum / cnt)));
     case 'frac':
-      return above / cnt;
+      return over / cnt;
     case 'argmax':
       // when the peak comes: (position + 1) / steps, so the first step is 1/n and the last is 1
       return mx > 1e-6 ? (arg + 1) / n : ctx.noPeakZero ? 0 : NaN;

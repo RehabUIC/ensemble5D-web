@@ -1,5 +1,6 @@
 // picker.ts — what the left mouse button does in the 3D view, with the Unity viewer's rules (PickPress / PickDrag /
 // PickHover):
+//   press on a slice guide        → the core goes to that point of the cut; drag = it follows the mouse on the cut
 //   press on a route frame        → the big volume shows that route
 //   press on a crop handle        → drag it to cut the volume
 //   press on a core's voxel       → that core is activated (its arrows show); drag = move it to the brightest point
@@ -44,6 +45,13 @@ export interface PickerDeps {
   rowRelease: () => void;
   rowHover: (ray: THREE.Ray) => void;
   tableUnder: (ray: THREE.Ray) => Core | undefined;
+  /**
+   * the slice guides: the volume point (box space) under the ray on a cut. A press holds the cut under it (null:
+   * the ray misses them); a drag stays on the held cut.
+   */
+  slicePress: (ray: THREE.Ray) => THREE.Vector3 | null;
+  sliceDrag: (ray: THREE.Ray) => THREE.Vector3 | null;
+  sliceRelease: () => void;
   /** the handles changed (redraw the markers) */
   changed: () => void;
 }
@@ -115,7 +123,7 @@ export function createPicker(deps: PickerDeps) {
     cropDrag: -1,
     lineAlpha: 0,
   };
-  let dragging: 'none' | 'voxel' | 'axis' | 'crop' | 'row' = 'none';
+  let dragging: 'none' | 'voxel' | 'axis' | 'crop' | 'row' | 'slice' = 'none';
   let pickedLocal = new THREE.Vector3();
   let axisStart = { local: new THREE.Vector3(), s: 0 };
   let cropStart = { val: 0, s: 0 };
@@ -203,6 +211,15 @@ export function createPicker(deps: PickerDeps) {
       const ray = worldRay(camera, ndc);
       dragging = 'none';
       st.dragAxis = -1;
+      // a slice guide (they stand in front of everything else): the core goes to the point pressed
+      const onSlice = deps.slicePress(ray);
+      if (onSlice) {
+        dragging = 'slice';
+        st.lineAlpha = 1;
+        setVoxel(onSlice);
+        deps.changed();
+        return;
+      }
       if (deps.pressOther(ray, ndc)) return;
       const s = store.get();
       // a crop handle
@@ -298,6 +315,11 @@ export function createPicker(deps: PickerDeps) {
         return;
       }
       st.lineAlpha = 1;
+      if (dragging === 'slice') {
+        const p = deps.sliceDrag(ray);
+        if (p) setVoxel(p);
+        return;
+      }
       if (dragging === 'axis') {
         const { e } = visualAxis(st.dragAxis, off());
         const sv = closestOnLine(ray, world(axisStart.local), worldVec(e));
@@ -312,6 +334,7 @@ export function createPicker(deps: PickerDeps) {
 
     release(): void {
       if (dragging === 'row') deps.rowRelease();
+      if (dragging === 'slice') deps.sliceRelease();
       if (dragging === 'none') return;
       dragging = 'none';
       st.dragAxis = -1;
@@ -341,7 +364,8 @@ export function createPicker(deps: PickerDeps) {
 
     /** fade the crosshair lines after a drag (call every frame); true while it changes */
     tick(dt: number): boolean {
-      if (dragging === 'voxel' || dragging === 'axis' || st.lineAlpha <= 0) return false;
+      if (dragging === 'voxel' || dragging === 'axis' || dragging === 'slice' || st.lineAlpha <= 0)
+        return false;
       st.lineAlpha = Math.max(0, st.lineAlpha - dt / 0.35);
       return true;
     },
