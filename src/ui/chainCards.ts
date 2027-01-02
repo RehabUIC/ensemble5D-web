@@ -398,8 +398,14 @@ export function createChainCards(
       const kinds = slotKinds(s);
       const theme = themeFor(s.colormap, s.colormapReversed); // the frames take its colours
       const preset = !s.analytical && s.question >= 0;
-      const key =
-        [kinds.join(','), s.statSize, preset ? `q${s.question}` : s.analytical, perPx.toFixed(5), theme.accent, theme.tf].join('|');
+      const key = [
+        kinds.join(','),
+        s.statSize,
+        preset ? `q${s.question}` : s.analytical,
+        perPx.toFixed(5),
+        theme.accent,
+        theme.tf,
+      ].join('|');
       // which group's two cards changed places (the normal view's pair, or a box of the analytical view)
       const orders: Record<Route, boolean> = {
         normal: s.timeFirst,
