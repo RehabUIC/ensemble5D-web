@@ -225,6 +225,8 @@ export function createChainCards(
       h(
         'div',
         { class: 'oprow' },
+        // the grip: press here (or anywhere on the card but its menus) and drag up / down to swap the order
+        h('span', { class: 'grip', title: 'Drag up or down to change the order' }, '⠿'),
         h('span', { class: 'kind' }, isRuns ? 'OVER RUNS' : 'OVER TIME'),
         dd,
       ),

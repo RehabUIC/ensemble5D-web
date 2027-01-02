@@ -649,7 +649,7 @@ input {
   margin-bottom: 3px;
 }
 .card.op .oprow .kind {
-  flex: 0 0 46%;
+  flex: 0 0 40%;
   font-size: 11px;
   white-space: nowrap;
 }
@@ -667,9 +667,26 @@ input {
   text-overflow: ellipsis;
 }
 
-/* the Over Runs / Over Time cards can be dragged to swap their order */
+/* the Over Runs / Over Time cards can be dragged to swap their order: by the grip, or any part but the menus */
 .card.op.draggable {
   cursor: grab;
+}
+.card.op .grip {
+  display: none;
+  flex: 0 0 auto;
+  padding: 2px 3px;
+  margin-left: -3px;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.6;
+  cursor: grab;
+  user-select: none;
+}
+.card.op.draggable .grip {
+  display: inline-block;
+}
+.card.op.draggable .grip:hover {
+  opacity: 1;
 }
 .card.op.dragging {
   cursor: grabbing;
